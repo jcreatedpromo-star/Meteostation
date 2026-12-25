@@ -1,0 +1,64 @@
+Позиции,На плату,Запас,Заказать,LCSC,MPN,Производитель,Что это,Описание LCSC,"Цена за шт., $ (каталог JLC)","Сумма, $"
+C1 C2 C11 C21 C23 C24 C25 C14 C15,9,2,11,C49678,CC0805KRX7R9BB104,YAGEO,100nF 50V X7R 0805,100nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0189,0.21
+C3 C6 C7,3,2,5,C15850,CL21A106KAYNNNE,Samsung Electro Mechanics,10uF 25V X5R 0805,10uF 25V X5R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0692,0.35
+C17,1,2,3,C5378,CL21B224KBFNNNE,Samsung Electro Mechanics,220nF 0805,220nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0154,0.05
+C22,1,2,3,C28323,CL21B105KBFNNNE,Samsung Electro Mechanics,1uF 50V 0805,1uF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0510,0.15
+C26,1,2,3,C1779,CL21A475KAQNNNE,Samsung Electro Mechanics,4.7uF 25V 0805,25V 4.7uF X5R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0348,0.10
+C27 C30,2,2,4,C1710,CL21B103KBANNNC,Samsung Electro Mechanics,10nF 0805,10nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0115,0.05
+C28 C29,2,2,4,C1797,0805CG180J500NT,FH Guangdong Fenghua Advanced Tech,18pF C0G 0805,18pF 50V C0G ±5% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0088,0.04
+C31,1,2,3,C1729,CL21B223KBANNNC,Samsung Electro Mechanics,22nF 50V X7R 0805,22nF 50V X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0084,0.03
+C32 C33,2,2,4,C1755,0805B682K500NT,FH Guangdong Fenghua Advanced Tech,6.8nF 50V X7R 0805,50V 6.8nF X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.0092,0.04
+C4 C8 C9 C10 C16 C37,6,2,8,C12891,CL31A226KAHNNNE,Samsung Electro Mechanics,22uF 25V 1206,22uF 25V X5R ±10% 1206 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.1174,0.94
+C13 C20 C35 C36,4,2,6,C13585,CL31A106KBHNNNE,Samsung Electro Mechanics,10uF 50V X5R 1206,10uF 50V X5R ±10% 1206 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS,0.2882,1.73
+C12,1,2,3,C72523,RVT1H470M0607,ROQANG,47uF 50V D6.3x7.7,"-40℃~+105℃ 2000hrs@105℃ 47uF 50V 6.3mm 66mA@120Hz 7.7mm ±20% SMD,D6.3xL7.7mm Aluminum Electrolytic Capacitors - SMD ROHS",0.0343,0.10
+C34,1,2,3,C2836442,RVT100UF35V67RV0034,KNSCHA,100uF 35V D6.3x7.7,"-55℃~+105℃ 100uF 110mA@120Hz 2000hrs@105℃ 35V 6.3mm 7.7mm ±20% SMD,D6.3xL7.7mm Aluminum Electrolytic Capacitors - SMD ROHS",0.0377,0.11
+R1,1,2,3,C17561,0805W8F220JT5E,UNI ROYAL Uniroyal Elec,22R 1% 0805,-55℃~+155℃ 125mW 150V 22Ω Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0046,0.01
+R2,1,2,3,C17630,0805W8F3300T5E,UNI ROYAL Uniroyal Elec,330R 1% 0805,-55℃~+155℃ 125mW 150V 330Ω Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0050,0.01
+R3 R14 R20 R21 R24 R25,6,2,8,C17513,0805W8F1001T5E,UNI ROYAL Uniroyal Elec,1k 1% 0805,-55℃~+155℃ 125mW 150V 1kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0035,0.03
+R4 R11 R12 R16,4,2,6,C149504,0805W8F1003T5E,UNI ROYAL Uniroyal Elec,100k 1% 0805,-55℃~+155℃ 100kΩ 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0060,0.04
+R5 R13 R23,3,2,5,C17414,0805W8F1002T5E,UNI ROYAL Uniroyal Elec,10k 1% 0805,-55℃~+155℃ 10kΩ 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0034,0.02
+R6,1,2,3,C17475,0805W8F1502T5E,UNI ROYAL Uniroyal Elec,15k 1% 0805,-55℃~+155℃ 125mW 150V 15kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0059,0.02
+R9,1,2,3,C17560,0805W8F2202T5E,UNI ROYAL Uniroyal Elec,22k 1% 0805,-55℃~+155℃ 125mW 150V 22kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0048,0.01
+R10,1,2,3,C17633,0805W8F3302T5E,UNI ROYAL Uniroyal Elec,33k 1% 0805,-55℃~+155℃ 125mW 150V 33kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0039,0.01
+R15 R26,2,2,4,C17673,0805W8F4701T5E,UNI ROYAL Uniroyal Elec,4.7k 1% 0805,-55℃~+155℃ 125mW 150V 4.7kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0051,0.02
+R17 R18,2,2,4,C27834,0805W8F5101T5E,UNI ROYAL Uniroyal Elec,5.1k 1% 0805,-55℃~+155℃ 125mW 150V 5.1kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0056,0.02
+R19,1,2,3,C17604,0805W8F2001T5E,UNI ROYAL Uniroyal Elec,2k 1% 0805,-55℃~+155℃ 125mW 150V 2kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0039,0.01
+R22,1,2,3,C17819,0805W8F7502T5E,UNI ROYAL Uniroyal Elec,75k 1% 0805,-55℃~+155℃ 125mW 150V 75kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0076,0.02
+R28,1,2,3,C17437,0805W8F1200T5E,UNI ROYAL Uniroyal Elec,120R 1% 0805,-55℃~+155℃ 120Ω 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0066,0.02
+R29,1,2,3,C17470,0805W8F1503T5E,UNI ROYAL Uniroyal Elec,150k 1% 0805,-55℃~+155℃ 125mW 150V 150kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0049,0.01
+R30,1,2,3,C17429,0805W8F1102T5E,UNI ROYAL Uniroyal Elec,11k 1% 0805,-55℃~+155℃ 11kΩ 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0038,0.01
+R31,1,2,3,C17783,0805W8F6202T5E,UNI ROYAL Uniroyal Elec,62k 1% 0805,-55℃~+155℃ 125mW 150V 62kΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0021,0.01
+R40,1,2,3,C30908,0805W8F1242T5E,UNI ROYAL Uniroyal Elec,12.4k 1% 0805,-55℃~+155℃ 12.4kΩ 125mW 150V Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0034,0.01
+R41,1,2,3,C17514,0805W8F1004T5E,UNI ROYAL Uniroyal Elec,1M 1% 0805,-55℃~+155℃ 125mW 150V 1MΩ Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0044,0.01
+R42 R43 R45 R46,4,2,6,C17720,0805W8F499JT5E,UNI ROYAL Uniroyal Elec,49.9R 1% 0805,-55℃~+155℃ 125mW 150V 49.9Ω Thick Film Resistor ±1% ±100ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0050,0.03
+R44,1,2,3,C17415,0805W8F100JT5E,UNI ROYAL Uniroyal Elec,10R 1% 0805,-55℃~+155℃ 10Ω 125mW 150V Thick Film Resistor ±1% ±200ppm/℃ 0805 Chip Resistor - Surface Mount ROHS,0.0040,0.01
+R27,1,0,1,C49164910,JER2512F3R060,jieerrui,60mR 1% 3W 2512,3W 60mΩ Current Sense Resistor SMD ±1% ±50ppm/℃ 2512 Current Sense Resistors / Shunt Resistors ROHS,0.0773,0.08
+D1,1,2,3,C84256,NCD0805R1,Foshan NationStar Optoelectronics,LED red 0805,-30℃~+85℃ 1.6V~2.6V 130° 195mcd 25mA 615nm~630nm 630nm 65mW Discrete Diode Red 0805 LED Indication - Discrete ROHS,0.0135,0.04
+D2,1,2,3,C2297,KT-0805G,Hubei KENTO Elec,LED green 0805,-40℃~+85℃ 100mW 120° 2.6V~3.1V 430mcd 513nm~528nm 525nm 5mA Discrete Diode Emerald Green Water Clear 0805 LED Indication - Discrete ROHS,0.0164,0.05
+D3 D4 D5 D6 D7 D9,6,2,8,C8678,SS34,MDD Microdiode Semiconductor,SS34,-55℃~+125℃ 3A 40V 500uA@40V 550mV@3A Independent SMA(DO-214AC) Schottky Diodes ROHS,0.0351,0.28
+D8,1,2,3,C19077541,SMAJ24A,hongjiacheng,SMAJ24A,10.3A@10/1000us 1uA 24V 29.5V 38.9V 400W@10/1000us IEC 61000-4-2 TVS Unidirectional DO-214AC(SMA) ESD and Surge Protection (TVS/ESD) ROHS,0.0381,0.11
+D11,1,2,3,C81598,1N4148W,ST Semtech,1N4148W,150mA 1A 1V@50mA 1uA@75V 400mW 4ns 75V Independent SOD-123 Switching Diodes ROHS,0.0124,0.04
+D12,1,2,3,C19077554,SMAJ58A,hongjiacheng,SMAJ58A,-55℃~+150℃ 1uA 4.3A@10/1000us 400W@10/1000us 58V 71.2V 93.6V IEC 61000-4-2 TVS Unidirectional DO-214AC(SMA) ESD and Surge Protection (TVS/ESD) ROHS,0.0525,0.16
+F1,1,2,3,C883133,BSMD1206-150-16V,BHFUSE,PTC 1.5A hold 16V 1206,-40℃~+85℃ 1.5A 1.6mm 1.9mm 130mΩ 16V 1W 25mΩ 3.6mm 300ms 3A 40A 1206 Resettable Fuses ROHS,0.0677,0.20
+FB1,1,2,3,C356986,HCB2012KF-121T20,TAI TECH,120R@100MHz 2A 0805,-55℃~+125℃ 1 100mΩ 120Ω@100MHz 2A ±25% 0805 Ferrite Beads ROHS,0.0137,0.04
+L1,1,0,1,C883043,CMLH0704S100MTT,Cybermax,10uH 3A 7.3x7.3,"10uH 3A 46mΩ Magnetic Shielded Inductor ±20% SMD,7.3x7.3mm Power Inductors ROHS",0.1887,0.19
+L2,1,0,1,C3224283,SRR1260-220M,BOURNS,22uH 3.7A SRR1260 12.5x12.5x6,"22uH 3.7A 43mΩ 4A ±20% SMD,12.5x12.5mm Power Inductors ROHS",0.9753,0.98
+Y1,1,1,2,C9006,X322525MOB4SI,YXC Crystal Oscillators,25MHz 12pF 3225,-40℃~+85℃ 12pF 25MHz 50Ω Crystal Oscillator ±10ppm ±20ppm SMD3225-4P Crystals ROHS,0.0953,0.19
+TR1,1,0,1,C7193798,749013011A,Wurth Elektronik,749013011A,"-40℃~+105℃ 1.5kV 10/100 Base-T 1:1 350uH POE Single port SMD,P=1.27mm Pulse Transformers(LAN) ROHS",3.9716,3.97
+J6,1,0,1,C3151650,USB4125-GF-A,Global Connector Technology,USB4125-GF-A USB-C 6P,"-30℃~+85℃ 1 3A 48V 6P Black Female Surface Mount, Right Angle Type-C SMD USB Connectors ROHS",0.9966,1.00
+U1,1,1,2,C16581,TP4056-42-ESOP8,TOPPOWER Nanjing Extension Microelectronics,TP4056,-40℃~+85℃ 1 1A 2uA 4.2V 4V~8V Charging IC Lithium Battery Support ESOP-8 Battery Management ROHS,0.1859,0.37
+U2,1,1,2,C84817,MT3608,XI AN Aerosemi Tech,MT3608,-40℃~+85℃ 1 1.2MHz 100uA、1.6mA 2A 2V~24V Adjustable Boost Boost Built-in No SOT-23-6 DC-DC Converters ROHS,0.0956,0.19
+U3,1,1,2,C154992,CN3791,ShangHai Consonance Elec,CN3791,-40℃~+85℃ 1 15uA 4.2V 4.5V~28V 4A Charging IC Lithium Battery Not supported 恒流充电、恒压充电、涓流充电、自动再充电、充电终止、可编程充电电流、软启动、欠压锁定、过压保护 SSOP-10-150mil Battery Management ROHS,0.5016,1.00
+U4,1,1,2,C32843,W5500,WIZNET,W5500,-40℃~+85℃ 10BASE-T、100BASE-TX 3.3V 32KB 8 SPI SPI Yes LQFP-48(7x7) Ethernet Controllers ROHS,2.8340,5.67
+U6,1,1,2,C6186,AMS1117-3.3,Advanced Monolithic Systems,AMS1117-3.3,"-40℃~+125℃ 0.003%Vout 1 1.1V@(800mA) 15V 1A 3.3V 5mA 72dB@(120Hz) Fixed Over Current Protection、Short Circuit Protection、Thermal shutdown Positive SOT-223 Voltage Regulators - Linear, Low Drop Out (LDO) Regulators ROHS",0.2094,0.42
+Q1 Q3,2,2,4,C7420337,BC847C,hongjiacheng,BC847C,-55℃~+150℃ 1 NPN 100MHz 100mA 100nA 200mW 420 45V 500mV 6V NPN SOT-23 Bipolar (BJT) ROHS,0.0127,0.05
+Q2,1,2,3,C20069142,BC807-40,hongjiacheng,BC807-40,-55℃~+150℃ 1 PNP 100MHz 100nA 300mW 40 45V 500mA 5V 700mV PNP SOT-23 Bipolar (BJT) ROHS,0.0212,0.06
+Q4,1,2,3,C15127,AO3401A,Alpha Omega Semicon,AO3401A,1 P-Channel 14nC@10V 30V 47mΩ@10V、60mΩ@4.5V、85mΩ@2.5V 4A 55pF 645pF 80pF 900mV SOT-23 MOSFETs ROHS,0.1025,0.31
+BR1 BR2,2,1,3,C2487,MB6S-50MIL,,MB6S,-55℃~+150℃ 1.1V@400mA 1A 35A 5uA@600V 600V Single-Phase Rectifier MBS Bridge Rectifiers ROHS,0.0278,0.08
+C5,1,0,1,C44604,ZF477M016F07RR0VH4FPV,CX Dongguan Chengxing Elec,470uF 16V D8x7 P3.5,"-40℃~+105℃ 1000hrs@105℃ 16V 3.5mm 470uF 7mm 8mm ±20% 插件,D8xL7mm Aluminum Electrolytic Capacitors - Leaded ROHS",0.0453,0.05
+D10,1,2,3,C2895492,XL-502SURD,XINGLIGHT,LED 5mm red,"-25℃~+85℃ 2.4V 20mA 300mcd 35° 5mm round lamp head 615nm~625nm 654nm 70mW Red Red Lens Plugin,D=5mm LED Indication - Discrete ROHS",0.0317,0.10
+SW1 SW2,2,0,2,C2837529,KH-6X6X19H-TJ,Shenzhen Kinghelm Elec,Tact 6x6 h19,"-25℃~+70℃ 12V 19mm 2.6N 50mA 6mm 6mm Black PC Pin Round Button SPST Through Hole Without Bracket 插件-4P,6x6mm Tactile Switches ROHS",0.0284,0.06
+J9 J10 J12,3,0,3,C8465,WJ500V-5.08-2P,Ningbo Kangnex Elec,Screw terminal 2P 5.08,"-40℃~+105℃ 1 14~30 18A 1x2P 2 2.5 250V 2P 5.08mm Green M2.5 Through Hole 插件,P=5.08mm Screw Terminal Blocks ROHS",0.1348,0.40
+J11,1,0,1,C72334,WJ500V-5.08-03P-14-00A,,Screw terminal 3P 5.08,"-40℃~+105℃ 1 14~30 18A 1x3P 2.5 250V 3 3P 5.08mm Green Through Hole 插件,P=5.08mm Screw Terminal Blocks ROHS",0.2162,0.22
+BZ1,1,0,1,C360615,SUN-12095-5VPA7.6,S S,Active buzzer 5V 12mm,"-20℃~+70℃ 12mm 2.7kHz 30mA 4V~7V 5V 85dB 9.8mm Active Buzzer (Built-in Driving Circuit) Electromagnetic Plugin,D=12mm Buzzers ROHS",0.2308,0.23
+J3 J4 J5 J7 J8,1,0,1,C51353,2.54-1*40P针21MM,,Pin header 1x40 long 21mm,"-55℃~+105℃ 1 15.5mm 1x40P 2.54mm 2.5mm 3A 3mm 40P Black Pin Header Through Hole 插件,P=2.54mm Pin Headers ROHS",0.2841,0.28

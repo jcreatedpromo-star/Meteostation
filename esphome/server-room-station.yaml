@@ -1,0 +1,1376 @@
+# =====================================================================
+#  Метеостанция для серверной — прошивка ESPHome
+#  ESP32 DevKit (WROOM-32) + BMP280/BME280 + DS3231 (HW-084) +
+#  TFT 1.8" ST7735 128x160 + MQ-2 (+ зуммер, кнопки, датчик протечки)
+#  Версия для платы meteo-board v1.2: аккумуляторы 18650, контроль сети 220 В/USB,
+#  ключ питания MQ-2 (GPIO26), светодиод статуса (GPIO2), вход солнечной панели
+#  (зарядка CN3791: CHRG -> GPIO15, DONE -> GPIO5), Ethernet W5500 с PoE
+#  (SPI вместе с дисплеем, MISO -> GPIO35, CS -> GPIO17)
+#  Веб-интерфейс: http://<IP> или http://server-room-station.local (логин admin).
+#  Там же настраивается сеть: DHCP или свой IP для Ethernet, сеть и пароль Wi-Fi.
+#  Проверено: esphome config (ESPHome 2026.9.1)
+#  Имена сущностей на английском — так entity_id в HA получаются читаемыми
+#  (sensor.server_room_station_temperature). Русские подписи задайте в HA:
+#  Настройки → Сущности → имя. entity_id при этом не меняется.
+# =====================================================================
+
+substitutions:
+  name: server-room-station
+  friendly_name: "Серверная"
+  # Делитель на выходе AO датчика MQ-2: верхний 10 кОм, нижний 15 кОм
+  # => Vmodule = Vadc * (10 + 15) / 15
+  mq2_divider: "1.6667"
+  # Нагрузочный резистор RL на плате MQ-2 (обычно маркировка 102 = 1 кОм)
+  mq2_rl_kohm: "1.0"
+  mq2_vcc: "5.0"
+  # Делитель напряжения аккумулятора на плате: 100k / 100k
+  vbat_divider: "2.0"
+  # Ниже этого заряда (%) на батарее отключаем нагреватель MQ-2 ради времени работы
+  mq2_off_below_pct: "25"
+  # ...и включаем обратно, когда солнце зарядило аккумуляторы выше этого уровня (%)
+  mq2_on_above_pct: "60"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: 600
+    then:
+      # Пока нет сети/HA — берём время из DS3231
+      - ds1307.read_time:
+          id: rtc_time
+      # Сетевые настройки из веб-страницы. Ethernet стартует позже (приоритет 250),
+      # поэтому статический IP, заданный здесь, он уже видит. Форма на странице
+      # заполняется текущими значениями.
+      - lambda: |-
+          auto ip4 = [](uint32_t v) { return network::IPAddress(v >> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255); };
+          auto txt = [](uint32_t v) {
+            char b[16];
+            snprintf(b, sizeof(b), "%u.%u.%u.%u", (unsigned) (v >> 24), (unsigned) ((v >> 16) & 255),
+                     (unsigned) ((v >> 8) & 255), (unsigned) (v & 255));
+            return std::string(b);
+          };
+          bool st = id(net_static) && id(net_ip) != 0;
+          if (st) {
+            ethernet::ManualIP m{};
+            m.static_ip = ip4(id(net_ip));
+            m.subnet = ip4(id(net_mask));
+            m.gateway = ip4(id(net_gw));
+            m.dns1 = ip4(id(net_dns) ? id(net_dns) : id(net_gw));   // без DNS — спрашиваем роутер
+            ethernet::global_eth_component->set_manual_ip(m);
+          }
+          id(sel_ip_mode).publish_state((size_t) (st ? 1 : 0));
+          if (id(net_ip)) {
+            id(txt_ip).publish_state(txt(id(net_ip)));
+            id(txt_mask).publish_state(txt(id(net_mask)));
+            id(txt_gw).publish_state(txt(id(net_gw)));
+            id(txt_dns).publish_state(id(net_dns) ? txt(id(net_dns)) : std::string());
+          }
+          std::string now = st ? "Ethernet: свой IP " + txt(id(net_ip)) : std::string("Ethernet: адрес по DHCP");
+          ESP_LOGI("net", "%s", now.c_str());
+          id(net_status).publish_state(now);
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    encryption: {}   # OTA защищена тем же ключом, что и api
+
+# Wi-Fi: сеть из secrets.yaml при первой прошивке. Потом её можно сменить на странице
+# станции («Настройки сети»): новая сеть сохраняется во флеш-памяти и заменяет эту.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Meteo-Server Fallback"
+    password: !secret ap_password
+
+# Ethernet: W5500 на плате (разъём RJ45 сверху, питание по PoE). Сидит на той же шине SPI,
+# что и дисплей; INT и RST не разведены: W5500 опрашивается каждые 10 мс и
+# сбрасывается вместе с ESP32 (вывод EN). Адрес по DHCP, свой IP задаётся на странице.
+ethernet:
+  type: W5500
+  spi_id: spi_bus
+  cs_pin: GPIO17
+  clock_speed: 20MHz
+
+# Работают обе сети сразу, Ethernet главный. В режиме Wi-Fi «запасной» (страница станции)
+# Wi-Fi выключается, пока работает кабель.
+network:
+  priority:
+    - ethernet
+    - wifi
+
+captive_portal:
+
+# Светодиод на лицевой панели: мигает при проблемах (нет сети, ошибки)
+status_led:
+  pin: GPIO2
+
+# Веб-интерфейс прямо на ESP32: http://<IP> или http://server-room-station.local
+# Своя страница станции (папка web/ рядом с этим файлом) зашивается в прошивку,
+# работает без Home Assistant и без интернета. js_url: "" убирает штатную страницу ESPHome.
+# Адрес виден внизу главного экрана и на экране «Сеть», а экран «Веб» — QR-код со ссылкой.
+web_server:
+  port: 80
+  version: 3
+  js_include: "web/station.js"
+  css_include: "web/station.css"
+  js_url: ""
+  ota: false          # прошивку обновляем только через ESPHome (зашифрованный OTA)
+  auth:
+    type: digest
+    username: admin
+    password: !secret web_password
+  sorting_groups:
+    - id: grp_alarm
+      name: "Тревоги"
+      sorting_weight: 10
+    - id: grp_climate
+      name: "Климат"
+      sorting_weight: 20
+    - id: grp_gas
+      name: "Дым и газ (MQ-2)"
+      sorting_weight: 30
+    - id: grp_power
+      name: "Питание и аккумулятор"
+      sorting_weight: 40
+    - id: grp_net
+      name: "Сеть"
+      sorting_weight: 50
+    - id: grp_netcfg
+      name: "Настройки сети"
+      sorting_weight: 55
+    - id: grp_settings
+      name: "Настройки"
+      sorting_weight: 60
+
+# QR-код со ссылкой на веб-интерфейс; адрес подставляется на экране «Веб»
+qr_code:
+  - id: web_qr
+    value: "http://192.168.4.1"
+    ecc: LOW
+
+# ---------------------------------------------------------------------
+#  Шины
+# ---------------------------------------------------------------------
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+  frequency: 400kHz
+
+# Одна шина на дисплей и W5500. MISO нужен только W5500 (GPIO35 — только вход, это и надо)
+spi:
+  id: spi_bus
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO35
+
+# ---------------------------------------------------------------------
+#  Время: Home Assistant -> DS3231 (HW-084), при потере сети — из DS3231
+# ---------------------------------------------------------------------
+time:
+  - platform: ds1307          # DS3231 совместим с драйвером DS1307
+    id: rtc_time
+    update_interval: never
+  - platform: homeassistant
+    id: ha_time
+    timezone: Asia/Tashkent   # замените на свой часовой пояс
+    on_time_sync:
+      then:
+        - ds1307.write_time:
+            id: rtc_time
+
+# ---------------------------------------------------------------------
+#  Глобальные переменные
+# ---------------------------------------------------------------------
+globals:
+  - id: mq2_rs_air          # Rs датчика в чистом воздухе (кОм), калибруется кнопкой
+    type: float
+    restore_value: true
+    initial_value: "10.0"
+  - id: page                # 0 главный, 1 датчики, 2 сеть, 3 веб (QR)
+    type: int
+    initial_value: "0"
+  - id: page_pin            # 0 = экраны листаются сами, 1..4 = закреплён экран page_pin-1
+    type: int
+    initial_value: "0"
+  - id: warmup_done         # MQ-2 нужно ~3 мин прогрева после включения
+    type: bool
+    initial_value: "false"
+  - id: mq_on_since         # момент включения нагревателя MQ-2 (millis)
+    type: uint32_t
+    initial_value: "0"
+  - id: mq_auto_off         # нагреватель выключила экономия батареи (а не человек)
+    type: bool
+    initial_value: "false"
+  # Применённые настройки Ethernet (меняются кнопкой «Apply Network Settings»).
+  # Адреса хранятся числом: 192.168.1.50 = 0xC0A80132
+  - id: net_static          # false = DHCP
+    type: bool
+    restore_value: true
+    initial_value: "false"
+  - id: net_ip
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
+  - id: net_mask
+    type: uint32_t
+    restore_value: true
+    initial_value: "0xFFFFFF00"
+  - id: net_gw
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
+  - id: net_dns             # 0 = DNS спрашивать у шлюза
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
+  - id: net_apply_ok        # настройки прошли проверку, можно перезагружаться
+    type: bool
+    initial_value: "false"
+  - id: wifi_try_at         # когда нажали «подключить Wi-Fi» (millis): режим «запасной» ждёт
+    type: uint32_t
+    initial_value: "0"
+
+# ---------------------------------------------------------------------
+#  Настройки порогов (видны и меняются в Home Assistant)
+# ---------------------------------------------------------------------
+number:
+  - platform: template
+    name: "Temp Warn Threshold"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 1 }
+    id: t_warn
+    icon: mdi:thermometer-alert
+    unit_of_measurement: "°C"
+    min_value: 18
+    max_value: 40
+    step: 0.5
+    initial_value: 27        # ASHRAE: рекомендуемый верх 27 °C на входе стоек
+    restore_value: true
+    optimistic: true
+    entity_category: config
+  - platform: template
+    name: "Temp Critical Threshold"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 2 }
+    id: t_crit
+    icon: mdi:thermometer-high
+    unit_of_measurement: "°C"
+    min_value: 20
+    max_value: 50
+    step: 0.5
+    initial_value: 32
+    restore_value: true
+    optimistic: true
+    entity_category: config
+  - platform: template
+    name: "Gas Alarm Threshold"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 3 }
+    id: gas_thr
+    icon: mdi:smoke-detector-alert
+    min_value: 0.1
+    max_value: 0.95
+    step: 0.05
+    initial_value: 0.5       # тревога, если Rs упал вдвое относительно чистого воздуха
+    restore_value: true
+    optimistic: true
+    entity_category: config
+
+# ---------------------------------------------------------------------
+#  Датчики
+# ---------------------------------------------------------------------
+sensor:
+  # ---- Вариант А: BMP280 (без влажности) ----
+  - platform: bmp280_i2c
+    address: 0x76            # если не находится — попробуйте 0x77
+    update_interval: 15s
+    temperature:
+      name: "Temperature"
+      web_server: { sorting_group_id: grp_climate, sorting_weight: 1 }
+      id: temp
+      oversampling: 16x
+      filters:
+        - offset: 0.0        # поправка после сверки с эталонным термометром
+    pressure:
+      name: "Pressure"
+      web_server: { sorting_group_id: grp_climate, sorting_weight: 5 }
+      id: pressure
+  # ---- DHT22 (AM2302): влажность и вторая температура ----
+  # Клеммы J11 на плате (подписаны DHT22): DAT (GPIO19), 3V3, GND — как на модуле AM2302.
+  # Подтяжка DATA 4.7 кОм к 3.3 В уже стоит на плате (R26). Кабель до 1 м: при 3.3 В длиннее ненадёжно.
+  - platform: dht
+    model: DHT22
+    pin: GPIO19
+    update_interval: 30s     # чаще 2 с DHT22 не умеет, 30 с хватает и греет его меньше
+    humidity:
+      name: "Humidity"
+      web_server: { sorting_group_id: grp_climate, sorting_weight: 2 }
+      id: humidity
+      filters:
+        - offset: 0.0        # поправка после сверки с эталонным гигрометром
+    temperature:
+      name: "Temperature DHT22"
+      web_server: { sorting_group_id: grp_climate, sorting_weight: 3 }
+      id: temp_dht
+  # ---- Вариант Б: если у вас BME280 — закомментируйте блок выше и раскомментируйте этот ----
+  # (влажность тогда берите с BME280 или SHT40, а у DHT22 удалите блок humidity: id humidity один)
+  # - platform: bme280_i2c
+  #   address: 0x76
+  #   update_interval: 15s
+  #   temperature:
+  #     name: "Temperature"
+  #     id: temp
+  #   pressure:
+  #     name: "Pressure"
+  #     id: pressure
+  #   humidity:
+  #     name: "Humidity"
+  #     id: humidity
+  # ---- Вариант В (рекомендуется докупить): SHT40 для точной влажности ----
+  # - platform: sht4x
+  #   update_interval: 15s
+  #   temperature:
+  #     name: "Temperature SHT40"
+  #   humidity:
+  #     name: "Humidity"
+  #     id: humidity
+
+  - platform: template
+    name: "Pressure mmHg"
+    web_server: { sorting_group_id: grp_climate, sorting_weight: 4 }
+    id: pressure_mmhg
+    unit_of_measurement: "mmHg"
+    accuracy_decimals: 0
+    icon: mdi:gauge
+    update_interval: 15s
+    lambda: |-
+      if (isnan(id(pressure).state)) return NAN;
+      return id(pressure).state * 0.750062f;
+
+  # ---- MQ-2: напряжение на выходе модуля ----
+  - platform: adc
+    pin: GPIO34
+    id: mq2_adc
+    name: "MQ-2 Voltage"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 5 }
+    attenuation: 12db
+    update_interval: 2s
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    filters:
+      - multiply: ${mq2_divider}
+      - sliding_window_moving_average:
+          window_size: 10
+          send_every: 5
+
+  # Сопротивление сенсора Rs, кОм
+  - platform: template
+    id: mq2_rs
+    name: "MQ-2 Rs"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 6 }
+    unit_of_measurement: "kΩ"
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      float v = id(mq2_adc).state;
+      if (isnan(v) || v < 0.05f) return NAN;
+      return ${mq2_rl_kohm} * (${mq2_vcc} - v) / v;
+
+  # Относительное качество воздуха: 1.0 = как при калибровке, падает при дыме/газе
+  - platform: template
+    id: gas_rel
+    name: "Air Quality Ratio"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 2 }
+    accuracy_decimals: 2
+    icon: mdi:smoke
+    update_interval: 10s
+    lambda: |-
+      float rs = id(mq2_rs).state;
+      if (isnan(rs) || id(mq2_rs_air) <= 0) return NAN;
+      return rs / id(mq2_rs_air);
+
+  # Оценка концентрации дыма по кривой из даташита (ориентировочно!)
+  - platform: template
+    id: smoke_ppm
+    name: "Smoke Estimate"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 1 }
+    unit_of_measurement: "ppm"
+    accuracy_decimals: 0
+    icon: mdi:smoke-detector-variant
+    update_interval: 10s
+    lambda: |-
+      float rel = id(gas_rel).state;
+      if (isnan(rel) || rel <= 0) return NAN;
+      float ratio = rel * 9.8f;          // Rs/R0 по даташиту (R0 = Rs_air / 9.8)
+      return 3616.1f * powf(ratio, -2.675f);
+
+  # ---- Аккумулятор 18650 (делитель 100k/100k на GPIO39) ----
+  - platform: adc
+    pin: GPIO39
+    id: vbat
+    name: "Battery Voltage"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 3 }
+    attenuation: 12db
+    update_interval: 10s
+    accuracy_decimals: 2
+    device_class: voltage
+    unit_of_measurement: "V"
+    filters:
+      - multiply: ${vbat_divider}
+      - sliding_window_moving_average:
+          window_size: 6
+          send_every: 3
+  - platform: template
+    id: battery_pct
+    name: "Battery"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 2 }
+    device_class: battery
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: |-
+      float v = id(vbat).state;
+      if (isnan(v)) return NAN;
+      // грубая кривая разряда Li-ion под нагрузкой ~0.5 А
+      const float pts[][2] = {{3.30f, 0}, {3.50f, 10}, {3.62f, 25}, {3.72f, 45},
+                              {3.82f, 65}, {3.95f, 85}, {4.10f, 100}};
+      if (v <= pts[0][0]) return 0.0f;
+      for (int i = 1; i < 7; i++) {
+        if (v <= pts[i][0]) {
+          float k = (v - pts[i-1][0]) / (pts[i][0] - pts[i-1][0]);
+          return pts[i-1][1] + k * (pts[i][1] - pts[i-1][1]);
+        }
+      }
+      return 100.0f;
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 3 }
+    id: wifi_rssi
+    update_interval: 30s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Uptime"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 6 }
+    id: uptime_s
+    entity_category: diagnostic
+
+  # ---- После закупки: щупы DS18B20 на вход/выход стойки ----
+  # GPIO19 сейчас занят DHT22: DS18B20 и DHT22 на одном проводе не работают,
+  # для щупов нужен другой вывод.
+  # - platform: dallas_temp
+  #   address: 0x0000000000000000   # адрес видно в логе
+  #   name: "Rack Inlet"
+  # - platform: dallas_temp
+  #   address: 0x0000000000000000
+  #   name: "Rack Exhaust"
+
+# one_wire:
+#   - platform: gpio
+#     pin: GPIO19        # занят DHT22, выберите другой вывод
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      web_server: { sorting_group_id: grp_net, sorting_weight: 1 }
+      id: ip_addr
+      entity_category: diagnostic
+    ssid:
+      name: "WiFi SSID"
+      web_server: { sorting_group_id: grp_net, sorting_weight: 2 }
+      id: wifi_ssid
+      entity_category: diagnostic
+    mac_address:
+      name: "MAC Address"
+      web_server: { sorting_group_id: grp_net, sorting_weight: 4 }
+      id: wifi_mac
+      entity_category: diagnostic
+  - platform: ethernet_info
+    ip_address:
+      name: "Ethernet IP"
+      web_server: { sorting_group_id: grp_net, sorting_weight: 0.2 }
+      id: eth_ip_addr
+      entity_category: diagnostic
+    mac_address:
+      name: "Ethernet MAC"
+      web_server: { sorting_group_id: grp_net, sorting_weight: 4.5 }
+      id: eth_mac
+      entity_category: diagnostic
+  - platform: template
+    name: "Ethernet Link"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 0.3 }
+    id: eth_link
+    icon: mdi:ethernet
+    update_interval: 10s
+    entity_category: diagnostic
+    lambda: |-
+      auto *ec = ethernet::global_eth_component;
+      if (!ec->is_connected()) return {"нет связи"};
+      std::string s = ec->get_link_speed() == ETH_SPEED_100M ? "100 Мбит/с" : "10 Мбит/с";
+      if (ec->get_duplex_mode() == ETH_DUPLEX_HALF) s += ", полудуплекс";
+      return s;
+  # Что сейчас с настройками сети: применены, ошибка в адресе, Wi-Fi подключается...
+  - platform: template
+    name: "Network Settings Status"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 10 }
+    id: net_status
+    icon: mdi:information-outline
+    entity_category: diagnostic
+  - platform: version
+    name: "Firmware Version"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 7 }
+    hide_timestamp: true
+    entity_category: diagnostic
+
+# ---------------------------------------------------------------------
+#  Бинарные датчики и тревоги
+# ---------------------------------------------------------------------
+binary_sensor:
+  - platform: status
+    name: "Status"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 5 }
+    id: api_status
+
+  - platform: template
+    name: "Ethernet"
+    web_server: { sorting_group_id: grp_net, sorting_weight: 0.1 }
+    id: eth_conn
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: 'return ethernet::global_eth_component->is_connected();'
+
+  # Есть ли питание от USB/сети (делитель 22k/33k с VBUS на GPIO36)
+  - platform: gpio
+    name: "Mains Power"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 1 }
+    id: mains
+    device_class: power
+    pin:
+      number: GPIO36          # вход без подтяжки, подтяжка — делитель на плате
+    filters:
+      - delayed_off: 2s
+      - delayed_on: 2s
+    on_release:               # пропала сеть
+      - light.turn_on:
+          id: backlight
+          brightness: 30%
+      - repeat:
+          count: 2
+          then:
+            - output.turn_on: buzzer
+            - delay: 80ms
+            - output.turn_off: buzzer
+            - delay: 120ms
+    on_press:                 # сеть вернулась
+      - light.turn_on:
+          id: backlight
+          brightness: 100%
+      - switch.turn_on: mq_power
+
+  # Солнечная панель: зарядка CN3791 на плате сообщает состояние двумя выводами
+  # с открытым стоком: CHRG (GPIO15) низкий — идёт заряд, DONE (GPIO5) низкий —
+  # аккумуляторы заряжены. Оба высокие — панель не даёт тока (темно или не подключена).
+  - platform: gpio
+    id: sol_chrg
+    name: "Solar Charging"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 1.7 }
+    device_class: battery_charging
+    pin:
+      number: GPIO15
+      mode: { input: true, pullup: true }
+      inverted: true
+      ignore_strapping_warning: true   # при старте GPIO15 = 0 лишь глушит загрузочный лог
+    filters:
+      - delayed_on: 2s
+      - delayed_off: 10s       # облако или переход заряд -> «заряжен» не мигает значком
+  - platform: gpio
+    id: sol_done
+    internal: true
+    pin:
+      number: GPIO5
+      mode: { input: true, pullup: true }
+      inverted: true
+      ignore_strapping_warning: true   # GPIO5 влияет только на режим SDIO при старте
+    filters:
+      - delayed_on: 2s
+      - delayed_off: 10s
+  - platform: template
+    name: "Solar Power"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 1.6 }
+    id: sol_power
+    device_class: power
+    lambda: 'return id(sol_chrg).state || id(sol_done).state;'
+
+  # Идёт ли зарядка. От солнца — точно, по выводу CHRG зарядки CN3791. От USB TP4056
+  # не сообщает это ESP32, поэтому судим по напряжению: есть сеть и аккумулятор ниже
+  # 4,15 В — заряжается, выше 4,17 В — заряжен. Последние 20–40 минут заряда (TP4056
+  # держит 4,2 В и снижает ток) уже покажутся «заряжен»; точное состояние —
+  # красный/зелёный светодиоды CHG на крышке.
+  - platform: template
+    name: "Battery Charging"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 1.5 }
+    id: bat_charging
+    device_class: battery_charging
+    lambda: |-
+      static bool usb_chg = false;
+      float v = id(vbat).state;
+      if (!id(mains).state || isnan(v)) usb_chg = false;
+      else if (v < 4.15f) usb_chg = true;
+      else if (v > 4.17f) usb_chg = false;
+      return usb_chg || id(sol_chrg).state;
+
+  - platform: template
+    name: "Battery Low"
+    web_server: { sorting_group_id: grp_power, sorting_weight: 4 }
+    id: battery_low
+    device_class: battery
+    lambda: |-
+      return !id(mains).state && !isnan(id(battery_pct).state) && id(battery_pct).state < 15;
+
+  # Кнопка 1: короткое — следующий экран, длинное — выключить звук
+  - platform: gpio
+    id: btn1
+    pin:
+      number: GPIO32
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_click:
+      - min_length: 20ms
+        max_length: 600ms
+        then:
+          - lambda: 'id(page) = (id(page) + 1) % 4;'
+          - component.update: tft
+      - min_length: 1s
+        max_length: 5s
+        then:
+          - switch.turn_on: alarm_mute
+
+  # Кнопка 2: подсветка вкл/выкл
+  - platform: gpio
+    id: btn2
+    pin:
+      number: GPIO33
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_press:
+      - light.toggle: backlight
+      - script.execute: net_reset_hold
+    # Удержать 10 с: сброс сети на DHCP и Wi-Fi «всегда» (если после смены IP станция пропала).
+    # Через 10 с станция пищит, кнопку можно отпускать.
+    on_release:
+      - script.stop: net_reset_hold
+
+  # Выход DO модуля MQ-2 на плате v1.2 не подключён: GPIO35 теперь MISO у W5500.
+  # Тревога «дым» считается по аналоговому выходу (Air Quality Ratio).
+
+  # Датчик протечки (контакты на полу, второй контакт — GND)
+  - platform: gpio
+    name: "Water Leak"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 5 }
+    id: leak
+    device_class: moisture
+    pin:
+      number: GPIO27
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 2s
+      - delayed_off: 10s
+
+  # После закупки: геркон на двери серверной
+  # - platform: gpio
+  #   name: "Door"
+  #   id: door
+  #   device_class: door
+  #   pin:
+  #     number: GPIO14
+  #     mode: INPUT_PULLUP
+  #   filters:
+  #     - delayed_on_off: 200ms
+
+  - platform: template
+    name: "Overheat Warning"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 4 }
+    id: overheat_warn
+    device_class: heat
+    lambda: |-
+      return !isnan(id(temp).state) && id(temp).state >= id(t_warn).state;
+  - platform: template
+    name: "Overheat Critical"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 3 }
+    id: overheat_crit
+    device_class: heat
+    lambda: |-
+      return !isnan(id(temp).state) && id(temp).state >= id(t_crit).state;
+  - platform: template
+    name: "Smoke"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 2 }
+    id: smoke_alarm
+    device_class: smoke
+    filters:
+      - delayed_on: 10s
+    lambda: |-
+      if (!id(warmup_done)) return false;
+      float rel = id(gas_rel).state;
+      return !isnan(rel) && rel < id(gas_thr).state;
+
+  - platform: template
+    id: any_alarm
+    name: "Any Alarm"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 1 }
+    device_class: problem
+    lambda: |-
+      return id(overheat_crit).state || id(smoke_alarm).state || id(leak).state;
+    on_press:
+      - switch.turn_off: alarm_mute   # новая тревога снимает «тихий» режим
+    on_release:
+      - switch.turn_off: alarm_mute
+
+# ---------------------------------------------------------------------
+#  Кнопки и переключатели в Home Assistant
+# ---------------------------------------------------------------------
+button:
+  - platform: template
+    name: "Calibrate MQ-2"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 7 }
+    icon: mdi:tune-vertical
+    entity_category: config
+    on_press:
+      - lambda: |-
+          float rs = id(mq2_rs).state;
+          if (!isnan(rs) && rs > 0) {
+            id(mq2_rs_air) = rs;
+            ESP_LOGI("mq2", "Калибровка: Rs_air = %.2f кОм", rs);
+          }
+  # Проверяет адреса из полей «Static ...», сохраняет и перезагружает станцию.
+  # При ошибке ничего не меняет, а пишет причину в «Network Settings Status».
+  - platform: template
+    name: "Apply Network Settings"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 6 }
+    id: btn_net_apply
+    icon: mdi:ip-network
+    entity_category: config
+    on_press:
+      - lambda: |-
+          auto parse = [](const std::string &s, uint32_t &out) -> bool {
+            unsigned a, b, c, d;
+            char tail;
+            if (sscanf(s.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail) != 4) return false;
+            if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+            out = (a << 24) | (b << 16) | (c << 8) | d;
+            return true;
+          };
+          id(net_apply_ok) = false;
+          if (id(sel_ip_mode).active_index().value_or(0) == 0) {
+            id(net_static) = false;
+            id(net_status).publish_state("Сохранено: DHCP. Перезагрузка...");
+            id(net_apply_ok) = true;
+            return;
+          }
+          uint32_t ip, mask, gw, dns = 0;
+          if (!parse(id(txt_ip).state, ip) || ip == 0 || (ip >> 24) == 127 || (ip >> 28) >= 14) {
+            id(net_status).publish_state("Ошибка: неверный IP-адрес");
+            return;
+          }
+          bool mask_ok = parse(id(txt_mask).state, mask);
+          uint32_t inv = ~mask;
+          // маска — сплошные единицы слева, от /8 до /30
+          if (!mask_ok || (inv & (inv + 1)) != 0 || mask < 0xFF000000u || inv < 3) {
+            id(net_status).publish_state("Ошибка: неверная маска (например 255.255.255.0)");
+            return;
+          }
+          if ((ip & inv) == 0 || (ip & inv) == inv) {
+            id(net_status).publish_state("Ошибка: этот IP — адрес самой подсети, возьмите другой");
+            return;
+          }
+          if (!parse(id(txt_gw).state, gw) || gw == ip || (gw & mask) != (ip & mask)) {
+            id(net_status).publish_state("Ошибка: шлюз должен быть в той же подсети, что и IP");
+            return;
+          }
+          if (!id(txt_dns).state.empty() && (!parse(id(txt_dns).state, dns) || dns == 0)) {
+            id(net_status).publish_state("Ошибка: неверный DNS (можно оставить пустым)");
+            return;
+          }
+          id(net_static) = true;
+          id(net_ip) = ip; id(net_mask) = mask; id(net_gw) = gw; id(net_dns) = dns;
+          id(net_status).publish_state("Сохранено: свой IP " + id(txt_ip).state + ". Перезагрузка...");
+          id(net_apply_ok) = true;
+      - if:
+          condition:
+            lambda: 'return id(net_apply_ok);'
+          then:
+            - delay: 2s        # ответ успевает дойти до браузера
+            - lambda: 'App.safe_reboot();'
+  # Подключает Wi-Fi из полей «WiFi Network» и «WiFi Password». Если за 30 с не вышло,
+  # станция возвращается к прежней сети. Пароль после попытки стирается из поля.
+  - platform: template
+    name: "Connect WiFi"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 9 }
+    id: btn_wifi
+    icon: mdi:wifi-arrow-up-down
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            lambda: 'return !id(txt_wifi_ssid).state.empty();'
+          then:
+            - lambda: |-
+                id(wifi_try_at) = millis() | 1;
+                id(net_status).publish_state("Wi-Fi: подключаюсь к " + id(txt_wifi_ssid).state + "...");
+            - wifi.configure:
+                ssid: !lambda 'return id(txt_wifi_ssid).state;'
+                password: !lambda 'return id(txt_wifi_pass).state;'
+                save: true
+                timeout: 30s
+                on_connect:
+                  - lambda: 'id(net_status).publish_state("Wi-Fi: подключён к " + id(txt_wifi_ssid).state + ", сохранено");'
+                on_error:
+                  - lambda: 'id(net_status).publish_state("Wi-Fi: не подключился, осталась прежняя сеть");'
+            - text.set:
+                id: txt_wifi_pass
+                value: ""
+          else:
+            - lambda: 'id(net_status).publish_state("Ошибка: впишите имя сети Wi-Fi");'
+  - platform: restart
+    name: "Restart"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 6 }
+    entity_category: config
+
+select:
+  # Какой экран показывать: «Авто» листает сам, остальные закрепляют экран
+  - platform: template
+    name: "Display Page"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 4 }
+    id: disp_page
+    icon: mdi:monitor-dashboard
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options:
+      - "Авто"
+      - "Главный"
+      - "Датчики"
+      - "Сеть"
+      - "Веб (QR)"
+    initial_option: "Авто"
+    on_value:
+      - lambda: |-
+          id(page_pin) = (int) i;
+          if (i > 0) id(page) = (int) i - 1;
+      - component.update: tft
+
+  # Как Ethernet получает адрес. Применяется кнопкой «Apply Network Settings»
+  - platform: template
+    name: "Ethernet IP Mode"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 1 }
+    id: sel_ip_mode
+    icon: mdi:ip-network-outline
+    entity_category: config
+    optimistic: true
+    options:
+      - "DHCP"
+      - "Static"
+    initial_option: "DHCP"
+  # Wi-Fi «всегда» или «запасной»: выключен, пока минуту работает Ethernet, и включается,
+  # если кабель пропал на минуту. Меняется сразу, без перезагрузки.
+  - platform: template
+    name: "WiFi Mode"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 7 }
+    id: sel_wifi_mode
+    icon: mdi:wifi-cog
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options:
+      - "Always On"
+      - "Backup Only"
+    initial_option: "Always On"
+
+# Поля формы «Настройки сети». IP-адреса применяются кнопкой «Apply Network Settings»,
+# Wi-Fi — кнопкой «Connect WiFi»
+text:
+  - platform: template
+    name: "Static IP"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 2 }
+    id: txt_ip
+    entity_category: config
+    mode: text
+    optimistic: true
+    max_length: 15
+  - platform: template
+    name: "Static Subnet"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 3 }
+    id: txt_mask
+    entity_category: config
+    mode: text
+    optimistic: true
+    max_length: 15
+    initial_value: "255.255.255.0"
+  - platform: template
+    name: "Static Gateway"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 4 }
+    id: txt_gw
+    entity_category: config
+    mode: text
+    optimistic: true
+    max_length: 15
+  - platform: template
+    name: "Static DNS"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 5 }
+    id: txt_dns
+    entity_category: config
+    mode: text
+    optimistic: true
+    max_length: 15
+  - platform: template
+    name: "WiFi Network"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 8 }
+    id: txt_wifi_ssid
+    entity_category: config
+    mode: text
+    optimistic: true
+    max_length: 32
+  - platform: template
+    name: "WiFi Password"
+    web_server: { sorting_group_id: grp_netcfg, sorting_weight: 8.5 }
+    id: txt_wifi_pass
+    entity_category: config
+    mode: password
+    optimistic: true
+    max_length: 64
+
+switch:
+  # Нагреватель MQ-2 через транзисторный ключ на плате
+  - platform: gpio
+    name: "MQ-2 Heater"
+    web_server: { sorting_group_id: grp_gas, sorting_weight: 4 }
+    id: mq_power
+    pin: GPIO26
+    restore_mode: ALWAYS_ON
+    icon: mdi:fire
+    on_turn_on:
+      - lambda: |-
+          id(mq_on_since) = millis();
+          id(warmup_done) = false;
+          id(mq_auto_off) = false;
+    on_turn_off:
+      - lambda: 'id(warmup_done) = false;'
+  - platform: template
+    name: "Alarm Mute"
+    web_server: { sorting_group_id: grp_alarm, sorting_weight: 6 }
+    id: alarm_mute
+    icon: mdi:volume-off
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+# ---------------------------------------------------------------------
+#  Зуммер (активный, через транзистор) и подсветка дисплея
+# ---------------------------------------------------------------------
+output:
+  - platform: gpio
+    id: buzzer
+    pin: GPIO25
+  - platform: ledc
+    id: bl_pwm
+    pin: GPIO4
+    frequency: 5000Hz
+
+light:
+  - platform: monochromatic
+    name: "Display Backlight"
+    web_server: { sorting_group_id: grp_settings, sorting_weight: 5 }
+    id: backlight
+    output: bl_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 300ms
+
+# Сброс сети кнопкой 2: первый скрипт ждёт 10 с удержания (отпускание его останавливает),
+# второй делает сброс и уже не прерывается
+script:
+  - id: net_reset_hold
+    mode: restart
+    then:
+      - delay: 10s
+      - script.execute: net_reset
+  - id: net_reset
+    mode: single
+    then:
+      - lambda: |-
+          id(net_static) = false;
+          id(net_status).publish_state("Сброс кнопкой: DHCP, Wi-Fi всегда включён, перезагрузка");
+      - select.set_index:
+          id: sel_wifi_mode
+          index: 0
+      - output.turn_on: buzzer
+      - delay: 600ms
+      - output.turn_off: buzzer
+      - delay: 1400ms
+      - lambda: 'App.safe_reboot();'
+
+interval:
+  # Прогрев MQ-2: 3 минуты после каждого включения нагревателя
+  - interval: 10s
+    then:
+      - lambda: |-
+          id(warmup_done) = id(mq_power).state && (millis() - id(mq_on_since) > 180000);
+  # Экономия на батарее: при низком заряде отключаем нагреватель MQ-2
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return !id(mains).state && !isnan(id(battery_pct).state) &&
+                     id(battery_pct).state < ${mq2_off_below_pct} && id(mq_power).state;
+          then:
+            - switch.turn_off: mq_power
+            - lambda: 'id(mq_auto_off) = true;'
+      # без сети, но солнце зарядило аккумуляторы — нагреватель снова включается сам
+      - if:
+          condition:
+            lambda: |-
+              return id(mq_auto_off) && !id(mq_power).state && !isnan(id(battery_pct).state) &&
+                     id(battery_pct).state > ${mq2_on_above_pct};
+          then:
+            - switch.turn_on: mq_power
+  # Wi-Fi «запасной»: выключаем, когда Ethernet работает уже минуту, включаем, когда
+  # его нет минуту. Пока идёт подключение к новой сети Wi-Fi (2 мин), не трогаем.
+  - interval: 10s
+    then:
+      - lambda: |-
+          auto *wc = wifi::global_wifi_component;
+          bool eth = ethernet::global_eth_component->is_connected();
+          static bool last = false;
+          static uint32_t since = 0;
+          if (eth != last) { last = eth; since = millis(); }
+          bool stable = millis() - since > 60000;
+          bool backup = id(sel_wifi_mode).active_index().value_or(0) == 1;
+          bool trying = id(wifi_try_at) && millis() - id(wifi_try_at) < 120000;
+          if (backup && eth && stable && !trying && !wc->is_disabled()) {
+            ESP_LOGI("net", "Ethernet работает, Wi-Fi выключен (режим «запасной»)");
+            wc->disable();
+            wc->status_clear_warning();   // иначе светодиод статуса мигал бы из-за выключенного Wi-Fi
+          } else if (wc->is_disabled() && (!backup || (!eth && stable))) {
+            ESP_LOGI("net", "Wi-Fi включён");
+            wc->enable();
+          }
+  # Прерывистый сигнал при тревоге
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(any_alarm).state && !id(alarm_mute).state;'
+          then:
+            - output.turn_on: buzzer
+            - delay: 300ms
+            - output.turn_off: buzzer
+  # Автосмена экранов каждые 10 с: главный, датчики, сеть (экран с QR — только кнопкой
+  # или выбором в «Display Page»). Закреплённый экран не листается.
+  - interval: 10s
+    then:
+      - lambda: |-
+          if (id(page_pin) == 0) id(page) = (id(page) + 1) % 3;
+
+# ---------------------------------------------------------------------
+#  Дисплей ST7735 1.8" 160x128 (альбомная ориентация)
+# ---------------------------------------------------------------------
+color:
+  - id: c_bg
+    hex: "000000"
+  - id: c_text
+    hex: "FFFFFF"
+  - id: c_dim
+    hex: "8A8A8A"
+  - id: c_ok
+    hex: "2ECC71"
+  - id: c_warn
+    hex: "F1C40F"
+  - id: c_alarm
+    hex: "E74C3C"
+  - id: c_accent
+    hex: "3498DB"
+
+font:
+  - file: "gfonts://Roboto@500"
+    id: f_big
+    size: 34
+    glyphs: "0123456789.,-+°C "
+  - file: "gfonts://Roboto"
+    id: f_mid
+    size: 16
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°Ω·"
+  - file: "gfonts://Roboto"
+    id: f_small
+    size: 11
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°Ω·"
+
+display:
+  - platform: mipi_spi
+    model: ST7735
+    id: tft
+    cs_pin: GPIO13
+    dc_pin: GPIO16
+    # RST дисплея на плате v1.2 соединён с EN: дисплей сбрасывается вместе с ESP32
+    data_rate: 26MHz
+    rotation: 90
+    # Если цвета инвертированы или картинка сдвинута на 1-2 px — см. раздел
+    # «Настройка дисплея» в README (invert_colors, color_order, offset)
+    invert_colors: false
+    color_order: RGB
+    update_interval: 1s
+    lambda: |-
+      const int W = it.get_width();
+      const int H = it.get_height();
+      bool crit = id(any_alarm).state;
+      bool warn = id(overheat_warn).state;
+
+      // ---------- Экран тревоги имеет приоритет ----------
+      if (crit) {
+        bool blink = (millis() / 500) % 2;
+        it.fill(blink ? id(c_alarm) : id(c_bg));
+        it.print(W/2, 8, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "ТРЕВОГА");
+        int y = 34;
+        if (id(overheat_crit).state) {
+          it.printf(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Перегрев %.1f°C", id(temp).state); y += 22;
+        }
+        if (id(smoke_alarm).state) {
+          it.print(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Дым / газ"); y += 22;
+        }
+        if (id(leak).state) {
+          it.print(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Water Leak"); y += 22;
+        }
+        it.print(W/2, H - 4, id(f_small), id(c_text), TextAlign::BOTTOM_CENTER,
+                 id(alarm_mute).state ? "звук выключен" : "удерж. кнопку 1 - тихо");
+        return;
+      }
+
+      it.fill(id(c_bg));
+
+      // ---------- Верхняя строка: время + статус связи ----------
+      auto now = id(rtc_time).now();
+      if (id(ha_time).now().is_valid()) now = id(ha_time).now();
+      // HA: зелёный; без связи — красный и перечёркнут
+      int hx, hy, hw, hh;
+      it.get_text_bounds(W - 4, 2, "HA", id(f_small), TextAlign::TOP_RIGHT, &hx, &hy, &hw, &hh);
+      it.print(W - 4, 2, id(f_small), id(api_status).state ? id(c_ok) : id(c_alarm), TextAlign::TOP_RIGHT, "HA");
+      if (!id(api_status).state) it.line(hx - 1, hy + hh / 2, hx + hw, hy + hh / 2, id(c_alarm));
+      // питание: значок аккумулятора 16x8 и заряд в %. «Бегущая» заливка — идёт зарядка,
+      // молния — заряд от USB, солнце — панель даёт ток; белый контур — от сети,
+      // цветной контур — работаем от аккумулятора
+      int px0 = W;   // левый край надписи с зарядом: до него помещается время
+      {
+        float bp = id(battery_pct).state;
+        bool ac = id(mains).state, chg = id(bat_charging).state, sun = id(sol_power).state;
+        const int bx = hx - 22, by = 4;
+        Color fc = ac ? id(c_ok) : bp < 25 ? id(c_alarm) : bp < 50 ? id(c_warn) : id(c_ok);
+        Color oc = ac ? id(c_text) : fc;
+        it.rectangle(bx, by, 16, 8, oc);
+        it.filled_rectangle(bx + 16, by + 2, 2, 4, oc);
+        int lvl = isnan(bp) ? 0 : (int) lroundf(std::min(std::max(bp, 0.0f), 100.0f) * 12 / 100.0f);
+        if (chg) lvl += (millis() / 1000) % (13 - lvl);   // заливка растёт до конца и снова
+        if (lvl > 0) it.filled_rectangle(bx + 2, by + 2, lvl, 4, fc);
+        int tx = bx - 3;
+        if (sun && (id(sol_chrg).state || !chg)) {   // солнце 9x9 слева от значка
+          const int cx = bx - 7, cy = by + 4;
+          it.filled_circle(cx, cy, 2, id(c_warn));
+          for (int k = -1; k <= 1; k += 2) {
+            it.draw_pixel_at(cx + 4 * k, cy, id(c_warn)); it.draw_pixel_at(cx, cy + 4 * k, id(c_warn));
+            it.draw_pixel_at(cx + 3 * k, cy - 3, id(c_warn)); it.draw_pixel_at(cx + 3 * k, cy + 3, id(c_warn));
+          }
+          tx = bx - 13;
+        } else if (chg) {   // молния 6x11 слева от значка
+          it.filled_triangle(bx - 3, by - 1, bx - 8, by + 5, bx - 4, by + 5, id(c_warn));
+          it.filled_triangle(bx - 6, by + 4, bx - 2, by + 4, bx - 7, by + 10, id(c_warn));
+          tx = bx - 10;
+        }
+        px0 = tx;
+        if (!isnan(bp)) {
+          char pb[8];
+          snprintf(pb, sizeof(pb), "%.0f%%", bp);
+          int x1, y1, w1, h1;
+          it.get_text_bounds(tx, 2, pb, id(f_small), TextAlign::TOP_RIGHT, &x1, &y1, &w1, &h1);
+          px0 = x1;
+          it.print(tx, 2, id(f_small), chg ? id(c_text) : ac ? id(c_dim) : fc, TextAlign::TOP_RIGHT, pb);
+        }
+      }
+      if (now.is_valid()) {   // время и дата; дата прячется, если не помещается рядом с зарядом
+        std::string ts = now.strftime("%H:%M  %d.%m");
+        int x1, y1, w1, h1;
+        it.get_text_bounds(4, 2, ts.c_str(), id(f_small), TextAlign::TOP_LEFT, &x1, &y1, &w1, &h1);
+        if (x1 + w1 + 3 > px0) ts = now.strftime("%H:%M");
+        it.print(4, 2, id(f_small), id(c_dim), ts.c_str());
+      }
+      it.line(0, 16, W, 16, id(c_dim));
+
+      // ---------- Сеть: сначала Ethernet, потом Wi-Fi; IP берём прямо у интерфейса ----------
+      auto *wc = wifi::global_wifi_component;
+      auto *ec = ethernet::global_eth_component;
+      bool eth = ec->is_connected();
+      bool wifi_on = wc->is_connected();
+      bool online = eth || wifi_on;
+      bool ap = !online && wc->is_ap_active();
+      char ipbuf[network::IP_ADDRESS_BUFFER_SIZE] = "";
+      if (eth) {
+        for (const auto &a : ec->get_ip_addresses())
+          if (a.is_set() && a.is_ip4()) { a.str_to(ipbuf); break; }
+      } else if (wifi_on) {
+        for (const auto &a : wc->wifi_sta_ip_addresses())
+          if (a.is_set() && a.is_ip4()) { a.str_to(ipbuf); break; }
+        if (!ipbuf[0] && !id(ip_addr).state.empty())
+          snprintf(ipbuf, sizeof(ipbuf), "%s", id(ip_addr).state.c_str());
+      }
+      std::string ip = ipbuf;
+      std::string url = "http://" + (online ? (ip.empty() ? std::string("${name}.local") : ip)
+                                            : std::string("192.168.4.1"));
+      static std::string qr_url;
+      if (url != qr_url) { qr_url = url; id(web_qr).set_value(url); }
+
+      if (id(page) == 0) {
+        // ---------- Экран 1: температура крупно ----------
+        Color tc = warn ? id(c_warn) : id(c_ok);
+        if (!isnan(id(temp).state))
+          it.printf(W/2, 22, id(f_big), tc, TextAlign::TOP_CENTER, "%.1f°C", id(temp).state);
+        else
+          it.print(W/2, 22, id(f_big), id(c_dim), TextAlign::TOP_CENTER, "--.-");
+        // под температурой: влажность с DHT22 (жёлтым, если вне 30–70 %)
+        float rh = id(humidity).state;
+        if (!isnan(rh))
+          it.printf(W/2, 60, id(f_mid), (rh < 30 || rh > 70) ? id(c_warn) : id(c_text),
+                    TextAlign::TOP_CENTER, "влажность %.0f%%", rh);
+        else
+          it.print(W/2, 62, id(f_small), id(c_dim), TextAlign::TOP_CENTER, "температура");
+        // нижняя полоса: давление и газ
+        it.line(0, 80, W, 80, id(c_dim));
+        if (!isnan(id(pressure_mmhg).state))
+          it.printf(4, 86, id(f_mid), id(c_text), "%.0f мм", id(pressure_mmhg).state);
+        if (!id(mq_power).state)
+          it.print(W - 4, 86, id(f_mid), id(c_dim), TextAlign::TOP_RIGHT, "MQ выкл");
+        else if (!id(warmup_done))
+          it.print(W - 4, 86, id(f_mid), id(c_warn), TextAlign::TOP_RIGHT, "прогрев");
+        else
+          it.print(W - 4, 86, id(f_mid), id(c_ok), TextAlign::TOP_RIGHT, "дыма нет");
+        // внизу слева — адрес станции (веб-интерфейс), справа — подпись к MQ-2
+        if (online && !ip.empty())
+          it.printf(4, 108, id(f_small), id(c_dim), "IP %s", ip.c_str());
+        else if (online)
+          it.print(4, 108, id(f_small), id(c_warn), "IP не получен");
+        else if (ap)
+          it.print(4, 108, id(f_small), id(c_warn), "AP 192.168.4.1");
+        else
+          it.print(4, 108, id(f_small), id(c_warn), "нет сети");
+        it.print(W - 4, 108, id(f_small), id(c_dim), TextAlign::TOP_RIGHT, "MQ-2");
+      } else if (id(page) == 1) {
+        // ---------- Экран 2: подробно ----------
+        it.print(4, 20, id(f_mid), id(c_accent), "Датчики");
+        it.print(W - 4, 24, id(f_small), id(leak).state ? id(c_alarm) : id(c_dim), TextAlign::TOP_RIGHT,
+                 id(leak).state ? "ПРОТЕЧКА" : "протечки нет");
+        it.printf(4, 42, id(f_small), id(c_text), "Давление:  %.1f гПа", id(pressure).state);
+        if (!isnan(id(humidity).state))
+          it.printf(4, 56, id(f_small), id(c_text), "Влажн. %.0f %%, DHT %.1f °C", id(humidity).state, id(temp_dht).state);
+        else
+          it.print(4, 56, id(f_small), id(c_dim), "Влажность: нет DHT22");
+        it.printf(4, 70, id(f_small), id(c_text), "MQ-2:  %.2f В,  Rs %.1f кОм", id(mq2_adc).state, id(mq2_rs).state);
+        it.printf(4, 84, id(f_small), id(c_text), "Воздух:  %.2f  (порог %.2f)", id(gas_rel).state, id(gas_thr).state);
+        it.printf(4, 98, id(f_small), id(c_text), "Пороги t:  %.1f / %.1f °C", id(t_warn).state, id(t_crit).state);
+        if (id(mains).state && id(bat_charging).state)
+          it.printf(4, 112, id(f_small), id(c_text), "Сеть, заряжается %.2f В", id(vbat).state);
+        else if (id(mains).state)
+          it.printf(4, 112, id(f_small), id(c_text), "Сеть, АКБ заряжен %.2f В", id(vbat).state);
+        else if (id(sol_chrg).state)
+          it.printf(4, 112, id(f_small), id(c_text), "Солнце, заряд %.2f В", id(vbat).state);
+        else if (id(sol_power).state)
+          it.printf(4, 112, id(f_small), id(c_text), "Солнце, АКБ полный %.2f В", id(vbat).state);
+        else
+          it.printf(4, 112, id(f_small), id(c_warn), "Питание: АКБ %.2f В", id(vbat).state);
+      } else {
+        // ---------- Экраны 3 и 4: сеть и QR-код веб-интерфейса ----------
+        if (id(page) == 2) {
+          it.print(4, 20, id(f_mid), id(c_accent), "Сеть");
+          if (online) {
+            float r = id(wifi_rssi).state;
+            std::string ssid = id(wifi_ssid).state;
+            if (ssid.size() > 12) ssid = ssid.substr(0, 11) + ".";
+            if (eth) {
+              // по кабелю: справа скорость порта, ниже как получен адрес и что с Wi-Fi
+              it.print(W - 4, 24, id(f_small), id(c_ok), TextAlign::TOP_RIGHT,
+                       ec->get_link_speed() == ETH_SPEED_100M ? "LAN 100M" : "LAN 10M");
+            } else {
+              // уровень сигнала Wi-Fi: 4 столбика
+              int bars = isnan(r) ? 0 : r > -55 ? 4 : r > -65 ? 3 : r > -75 ? 2 : 1;
+              Color bc = bars >= 3 ? id(c_ok) : bars == 2 ? id(c_warn) : id(c_alarm);
+              for (int b = 0; b < 4; b++) {
+                int h = 4 + b * 3, x = W - 28 + b * 6;
+                if (b < bars) it.filled_rectangle(x, 36 - h, 4, h, bc);
+                else it.rectangle(x, 36 - h, 4, h, id(c_dim));
+              }
+            }
+            if (!ip.empty())
+              it.print(4, 40, id(f_mid), id(c_text), ip.c_str());
+            else
+              it.print(4, 40, id(f_mid), id(c_warn), "IP не получен");
+            if (eth) {
+              it.printf(4, 60, id(f_small), id(c_text), "Ethernet, %s", id(net_static) ? "свой IP" : "DHCP");
+              if (wifi_on && !isnan(r))
+                it.printf(4, 73, id(f_small), id(c_dim), "Wi-Fi: %s %.0f dBm", ssid.c_str(), r);
+              else
+                it.print(4, 73, id(f_small), id(c_dim), wc->is_disabled() ? "Wi-Fi: запасной, выкл." : "Wi-Fi: не подключён");
+            } else {
+              if (isnan(r))
+                it.printf(4, 60, id(f_small), id(c_text), "Wi-Fi: %s", ssid.c_str());
+              else
+                it.printf(4, 60, id(f_small), id(c_text), "Wi-Fi: %s %.0f dBm", ssid.c_str(), r);
+              it.print(4, 73, id(f_small), id(c_dim), "Ethernet: нет кабеля");
+            }
+            it.print(4, 86, id(f_small), id(c_dim), "${name}.local");
+            it.printf(4, 99, id(f_small), id(api_status).state ? id(c_text) : id(c_warn),
+                      "HA: %s", id(api_status).state ? "подключен" : "нет связи");
+            int up = (int) id(uptime_s).state;
+            it.printf(4, 112, id(f_small), id(c_dim), "Работает: %dд %02dч %02dм", up / 86400, (up % 86400) / 3600, (up % 3600) / 60);
+          } else if (ap) {
+            it.print(W - 4, 24, id(f_small), id(c_alarm), TextAlign::TOP_RIGHT, "нет сети");
+            it.print(4, 40, id(f_mid), id(c_warn), "192.168.4.1");
+            it.print(4, 60, id(f_small), id(c_text), "Точка доступа Wi-Fi:");
+            it.print(4, 73, id(f_small), id(c_text), "Meteo-Server Fallback");
+            it.print(4, 86, id(f_small), id(c_dim), "Подключитесь к ней и");
+            it.print(4, 99, id(f_small), id(c_dim), "откройте этот адрес,");
+            it.print(4, 112, id(f_small), id(c_dim), "там выберите свой Wi-Fi");
+          } else {
+            it.print(W - 4, 24, id(f_small), id(c_alarm), TextAlign::TOP_RIGHT, "нет сети");
+            it.print(4, 44, id(f_small), id(c_text), "Жду кабель или Wi-Fi");
+            it.print(4, 60, id(f_small), id(c_dim), "Если сеть не найдётся,");
+            it.print(4, 73, id(f_small), id(c_dim), "через минуту включится");
+            it.print(4, 86, id(f_small), id(c_dim), "точка доступа");
+            it.print(4, 99, id(f_small), id(c_dim), "для настройки.");
+          }
+        } else {
+          // QR-код: белое поле + чёрные модули, справа подсказка
+          int sz = id(web_qr).get_size() * 3;
+          it.filled_rectangle(4, 22, sz + 12, sz + 12, id(c_text));
+          it.qr_code(10, 28, id(web_qr), id(c_bg), 3);
+          int tx = sz + 22;
+          it.print(tx, 24, id(f_mid), id(c_accent), "Веб");
+          it.print(tx, 44, id(f_small), id(c_text), "Наведите");
+          it.print(tx, 56, id(f_small), id(c_text), "камеру");
+          it.print(tx, 68, id(f_small), id(c_text), "телефона");
+          it.print(tx, 84, id(f_small), id(c_dim), "логин");
+          it.print(tx, 96, id(f_small), id(c_text), "admin");
+          if (ap) it.print(4, H - 2, id(f_small), id(c_warn), TextAlign::BOTTOM_LEFT, "сеть Meteo-Server Fallback");
+          else it.print(4, H - 2, id(f_small), id(c_text), TextAlign::BOTTOM_LEFT, url.c_str());
+        }
+      }

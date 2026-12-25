@@ -1,0 +1,65 @@
+Item #,Designator,Qty,Manufacturer,Mfg Part #,Description / Value,Package / Footprint,Type,Your Instructions / Notes
+1,"C1,C2,C11,C14,C15,C21,C23,C24,C25",9,YAGEO,CC0805KRX7R9BB104,100nF 50V X7R 0805,C_0805_2012Metric,SMD,LCSC C49678; equivalent value/size/voltage from any brand is OK
+2,"C3,C6,C7",3,Samsung Electro Mechanics,CL21A106KAYNNNE,10uF 25V X5R 0805,C_0805_2012Metric,SMD,LCSC C15850; equivalent value/size/voltage from any brand is OK
+3,C17,1,Samsung Electro Mechanics,CL21B224KBFNNNE,220nF 0805,C_0805_2012Metric,SMD,LCSC C5378; equivalent value/size/voltage from any brand is OK
+4,C22,1,Samsung Electro Mechanics,CL21B105KBFNNNE,1uF 50V 0805,C_0805_2012Metric,SMD,LCSC C28323; equivalent value/size/voltage from any brand is OK
+5,C26,1,Samsung Electro Mechanics,CL21A475KAQNNNE,4.7uF 25V 0805,C_0805_2012Metric,SMD,LCSC C1779; equivalent value/size/voltage from any brand is OK
+6,"C27,C30",2,Samsung Electro Mechanics,CL21B103KBANNNC,10nF 0805,C_0805_2012Metric,SMD,LCSC C1710; equivalent value/size/voltage from any brand is OK
+7,"C28,C29",2,FH Guangdong Fenghua Advanced Tech,0805CG180J500NT,18pF C0G 0805,C_0805_2012Metric,SMD,LCSC C1797; equivalent value/size/voltage from any brand is OK
+8,C31,1,Samsung Electro Mechanics,CL21B223KBANNNC,22nF 50V X7R 0805,C_0805_2012Metric,SMD,LCSC C1729; equivalent value/size/voltage from any brand is OK
+9,"C32,C33",2,FH Guangdong Fenghua Advanced Tech,0805B682K500NT,6.8nF 50V X7R 0805,C_0805_2012Metric,SMD,LCSC C1755; equivalent value/size/voltage from any brand is OK
+10,"C4,C8,C9,C10,C16,C37",6,Samsung Electro Mechanics,CL31A226KAHNNNE,22uF 25V 1206,C_1206_3216Metric,SMD,LCSC C12891; equivalent value/size/voltage from any brand is OK
+11,"C13,C20,C35,C36",4,Samsung Electro Mechanics,CL31A106KBHNNNE,10uF 50V X5R 1206,C_1206_3216Metric,SMD,LCSC C13585; equivalent value/size/voltage from any brand is OK
+12,C12,1,ROQANG,RVT1H470M0607,47uF 50V D6.3x7.7,CP_Elec_6.3x7.7,SMD,LCSC C72523
+13,C34,1,KNSCHA,RVT100UF35V67RV0034,100uF 35V D6.3x7.7,CP_Elec_6.3x7.7,SMD,LCSC C2836442
+14,R1,1,UNI ROYAL Uniroyal Elec,0805W8F220JT5E,22R 1% 0805,R_0805_2012Metric,SMD,LCSC C17561; equivalent value/size/voltage from any brand is OK
+15,R2,1,UNI ROYAL Uniroyal Elec,0805W8F3300T5E,330R 1% 0805,R_0805_2012Metric,SMD,LCSC C17630; equivalent value/size/voltage from any brand is OK
+16,"R3,R14,R20,R21,R24,R25",6,UNI ROYAL Uniroyal Elec,0805W8F1001T5E,1k 1% 0805,R_0805_2012Metric,SMD,LCSC C17513; equivalent value/size/voltage from any brand is OK
+17,"R4,R11,R12,R16",4,UNI ROYAL Uniroyal Elec,0805W8F1003T5E,100k 1% 0805,R_0805_2012Metric,SMD,LCSC C149504; equivalent value/size/voltage from any brand is OK
+18,"R5,R13,R23",3,UNI ROYAL Uniroyal Elec,0805W8F1002T5E,10k 1% 0805,R_0805_2012Metric,SMD,LCSC C17414; equivalent value/size/voltage from any brand is OK
+19,R6,1,UNI ROYAL Uniroyal Elec,0805W8F1502T5E,15k 1% 0805,R_0805_2012Metric,SMD,LCSC C17475; equivalent value/size/voltage from any brand is OK
+20,R9,1,UNI ROYAL Uniroyal Elec,0805W8F2202T5E,22k 1% 0805,R_0805_2012Metric,SMD,LCSC C17560; equivalent value/size/voltage from any brand is OK
+21,R10,1,UNI ROYAL Uniroyal Elec,0805W8F3302T5E,33k 1% 0805,R_0805_2012Metric,SMD,LCSC C17633; equivalent value/size/voltage from any brand is OK
+22,"R15,R26",2,UNI ROYAL Uniroyal Elec,0805W8F4701T5E,4.7k 1% 0805,R_0805_2012Metric,SMD,LCSC C17673; equivalent value/size/voltage from any brand is OK
+23,"R17,R18",2,UNI ROYAL Uniroyal Elec,0805W8F5101T5E,5.1k 1% 0805,R_0805_2012Metric,SMD,LCSC C27834; equivalent value/size/voltage from any brand is OK
+24,R19,1,UNI ROYAL Uniroyal Elec,0805W8F2001T5E,2k 1% 0805,R_0805_2012Metric,SMD,LCSC C17604; equivalent value/size/voltage from any brand is OK
+25,R22,1,UNI ROYAL Uniroyal Elec,0805W8F7502T5E,75k 1% 0805,R_0805_2012Metric,SMD,LCSC C17819; equivalent value/size/voltage from any brand is OK
+26,R28,1,UNI ROYAL Uniroyal Elec,0805W8F1200T5E,120R 1% 0805,R_0805_2012Metric,SMD,LCSC C17437; equivalent value/size/voltage from any brand is OK
+27,R29,1,UNI ROYAL Uniroyal Elec,0805W8F1503T5E,150k 1% 0805,R_0805_2012Metric,SMD,LCSC C17470; equivalent value/size/voltage from any brand is OK
+28,R30,1,UNI ROYAL Uniroyal Elec,0805W8F1102T5E,11k 1% 0805,R_0805_2012Metric,SMD,LCSC C17429; equivalent value/size/voltage from any brand is OK
+29,R31,1,UNI ROYAL Uniroyal Elec,0805W8F6202T5E,62k 1% 0805,R_0805_2012Metric,SMD,LCSC C17783; equivalent value/size/voltage from any brand is OK
+30,R40,1,UNI ROYAL Uniroyal Elec,0805W8F1242T5E,12.4k 1% 0805,R_0805_2012Metric,SMD,LCSC C30908; equivalent value/size/voltage from any brand is OK
+31,R41,1,UNI ROYAL Uniroyal Elec,0805W8F1004T5E,1M 1% 0805,R_0805_2012Metric,SMD,LCSC C17514; equivalent value/size/voltage from any brand is OK
+32,"R42,R43,R45,R46",4,UNI ROYAL Uniroyal Elec,0805W8F499JT5E,49.9R 1% 0805,R_0805_2012Metric,SMD,LCSC C17720; equivalent value/size/voltage from any brand is OK
+33,R44,1,UNI ROYAL Uniroyal Elec,0805W8F100JT5E,10R 1% 0805,R_0805_2012Metric,SMD,LCSC C17415; equivalent value/size/voltage from any brand is OK
+34,R27,1,jieerrui,JER2512F3R060,60mR 1% 3W 2512,R_2512_6332Metric,SMD,LCSC C49164910
+35,D1,1,Foshan NationStar Optoelectronics,NCD0805R1,LED red 0805,LED_0805_2012Metric,SMD,LCSC C84256
+36,D2,1,Hubei KENTO Elec,KT-0805G,LED green 0805,LED_0805_2012Metric,SMD,LCSC C2297
+37,"D3,D4,D5,D6,D7,D9",6,MDD Microdiode Semiconductor,SS34,SS34,D_SMA,SMD,LCSC C8678
+38,D8,1,hongjiacheng,SMAJ24A,SMAJ24A,D_SMA,SMD,LCSC C19077541
+39,D11,1,ST Semtech,1N4148W,1N4148W,D_SOD-123,SMD,LCSC C81598
+40,D12,1,hongjiacheng,SMAJ58A,SMAJ58A,D_SMA,SMD,LCSC C19077554
+41,F1,1,BHFUSE,BSMD1206-150-16V,PTC 1.5A hold 16V 1206,Fuse_1206_3216Metric,SMD,LCSC C883133
+42,FB1,1,TAI TECH,HCB2012KF-121T20,120R@100MHz 2A 0805,L_0805_2012Metric,SMD,LCSC C356986
+43,L1,1,Cybermax,CMLH0704S100MTT,10uH 3A 7.3x7.3,L_7.3x7.3_H4.5,SMD,LCSC C883043
+44,L2,1,BOURNS,SRR1260-220M,22uH 3.7A SRR1260 12.5x12.5x6,L_12x12mm_H6mm,SMD,LCSC C3224283
+45,Y1,1,YXC Crystal Oscillators,X322525MOB4SI,25MHz 12pF 3225,Crystal_SMD_3225-4Pin_3.2x2.5mm,SMD,"LCSC C9006; 25 MHz, CL 12 pF, 3225 4-pad: keep pin 1 orientation"
+46,TR1,1,Wurth Elektronik,749013011A,749013011A,Transformer_Ethernet_Wuerth_749013011A,SMD,LCSC C7193798; also at DigiKey/Mouser
+47,J6,1,Global Connector Technology,USB4125-GF-A,USB4125-GF-A USB-C 6P,USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal,SMD,"LCSC C3151650; 6-pin power-only USB-C, shell legs through-hole"
+48,U1,1,TOPPOWER Nanjing Extension Microelectronics,TP4056-42-ESOP8,TP4056,SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm,SMD,LCSC C16581
+49,U2,1,XI AN Aerosemi Tech,MT3608,MT3608,SOT-23-6,SMD,LCSC C84817
+50,U3,1,ShangHai Consonance Elec,CN3791,CN3791,SSOP-10_3.9x4.9mm_P1.00mm,SMD,LCSC C154992
+51,U4,1,WIZNET,W5500,W5500,LQFP-48_7x7mm_P0.5mm,SMD,LCSC C32843; LQFP-48 0.5 mm pitch
+52,U6,1,Advanced Monolithic Systems,AMS1117-3.3,AMS1117-3.3,SOT-223-3_TabPin2,SMD,LCSC C6186
+53,"Q1,Q3",2,hongjiacheng,BC847C,BC847C,SOT-23,SMD,LCSC C7420337
+54,Q2,1,hongjiacheng,BC807-40,BC807-40,SOT-23,SMD,LCSC C20069142
+55,Q4,1,Alpha Omega Semicon,AO3401A,AO3401A,SOT-23,SMD,LCSC C15127
+56,"BR1,BR2",2,"any (onsemi, Yangjie, MDD...)",MB6S,MB6S,TO-269AA,SMD,"LCSC C2487; 600 V 0.5-1 A bridge, MBS/TO-269AA; mind + pin"
+57,C5,1,CX Dongguan Chengxing Elec,ZF477M016F07RR0VH4FPV,"470uF 16V aluminium electrolytic, D8 x 7 mm, pitch 3.5 mm",CP_Radial_D8.0mm_P3.50mm,Thru-Hole,"LCSC C44604; any 470uF >=10V D8 P3.5, low profile (height <=8 mm); mind polarity"
+58,"SW1,SW2",2,Shenzhen Kinghelm Elec,KH-6X6X19H-TJ,"Tactile switch 6x6 mm, actuator height 19 mm, THT",SW_PUSH_6mm,Thru-Hole,LCSC C2837529; total height 19-20 mm is required (buttons go through the lid)
+59,"J9,J10,J12",3,Ningbo Kangnex Elec,WJ500V-5.08-2P,Screw terminal 2P pitch 5.08 mm,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",Thru-Hole,LCSC C8465
+60,J11,1,Ningbo Kangnex Elec,WJ500V-5.08-03P-14-00A,Screw terminal 3P pitch 5.08 mm,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",Thru-Hole,LCSC C72334
+61,BZ1,1,SS (Shenzhen),SUN-12095-5VPA7.6,"Active buzzer 5 V, D12 mm, pitch 7.6 mm",Buzzer_12x9.5RM7.6,Thru-Hole,LCSC C360615; mind polarity (+)
+62,J13,1,Amphenol ICC,54602-908LF,"RJ45 8P8C jack, right angle, unshielded, NO magnetics",RJ45_Amphenol_54602-x08_Horizontal,Thru-Hole,DigiKey/Mouser; LCSC C2847314
+63,U5,1,Silvertel,Ag9905LP,"PoE 802.3af PD module, 5 V output, THT",Converter_DCDC_Silvertel_Ag99xxLP_THT,Thru-Hole,DigiKey/Mouser/Farnell
+64,"BT1,BT2",2,MPD (Memory Protection Devices),BH-18650-PC2,"18650 battery holder, PC pins",BatteryHolder_MPD_BH-18650-PC2,Thru-Hole,DigiKey/Mouser; BOTTOM side

@@ -1,0 +1,176 @@
+<title>Метеостанция серверной 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Roboto:wght@400;500;600&display=swap">
+<style>
+  /* Полноэкранный 3D-вид, сверху название и размеры, снизу две строки переключателей */
+  :root {
+    --bg: #e7eaed; --panel: rgba(250, 251, 252, .9); --ink: #1b2024; --muted: #5a646d; --line: #cfd5db;
+    --accent: #1d7444; --accent-ink: #ffffff;
+    --f-ui: "Golos Text", "Segoe UI", system-ui, sans-serif;
+    --f-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #15191d; --panel: rgba(30, 35, 40, .9); --ink: #e6eaed; --muted: #98a2ab; --line: #363d45; --accent: #4fbf7e; --accent-ink: #0b1a11; color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { --bg: #15191d; --panel: rgba(30, 35, 40, .9); --ink: #e6eaed; --muted: #98a2ab; --line: #363d45; --accent: #4fbf7e; --accent-ink: #0b1a11; color-scheme: dark; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.4 var(--f-ui); overflow: hidden; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  .head { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); left: 0; right: 0; pointer-events: none;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .head h1 { margin: 0; font-size: 18px; font-weight: 600; text-wrap: balance; }
+  .head p { margin: 3px 0 0; color: var(--muted); font: 12.5px/1.45 var(--f-data); }
+  .ui { position: fixed; left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; }
+  .row { display: flex; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 4px; pointer-events: auto; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .row::-webkit-scrollbar { display: none; }
+  .row .lbl { align-self: center; padding: 0 6px 0 8px; color: var(--muted); font: 500 11px var(--f-ui); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  button { font: 500 13.5px var(--f-ui); color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 7px 11px; cursor: pointer; white-space: nowrap; flex: none; }
+  button:hover { border-color: var(--line); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font: 13px var(--f-data); text-align: center; padding: 0 24px; pointer-events: none; }
+  #msg[hidden] { display: none; }
+</style>
+
+<canvas id="c" tabindex="0" aria-label="3D-модель метеостанции, вращается перетаскиванием"></canvas>
+<div id="msg">Загружаю модель…</div>
+<header class="head">
+  <h1>Метеостанция для серверной</h1>
+  <p>корпус 119 × 235 × 47 мм · плата 100 × 176 мм · Ethernet PoE · 2 × АКБ 18650</p>
+</header>
+<nav class="ui" aria-label="Управление видом">
+  <div class="row" id="views">
+    <span class="lbl">Вид</span>
+    <button id="v-iso" data-view="iso">3/4</button>
+    <button id="v-front" data-view="front">Спереди</button>
+    <button id="v-back" data-view="back">Сзади</button>
+    <button id="v-left" data-view="left">Слева</button>
+    <button id="v-right" data-view="right">Справа</button>
+    <button id="v-top" data-view="top">Сверху</button>
+    <button id="v-bottom" data-view="bottom">Снизу</button>
+  </div>
+  <div class="row" id="modes">
+    <span class="lbl">Показать</span>
+    <button id="m-closed" data-mode="closed">Собрано</button>
+    <button id="m-open" data-mode="open">Без крышки</button>
+    <button id="m-xray" data-mode="xray">Прозрачный корпус</button>
+    <button id="m-explode" data-mode="explode">Разнесённый</button>
+    <button id="m-board" data-mode="board">Только плата</button>
+  </div>
+</nav>
+
+<!--IMPORTMAP-->
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { build } from './scene.js';
+
+const msg = document.getElementById('msg');
+const q = new URLSearchParams(location.search);
+const shot = q.has('shot');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+try {
+  await Promise.race([
+    Promise.all(['400 20px Roboto', '600 32px Roboto'].map(f => document.fonts.load(f))),
+    new Promise(r => setTimeout(r, 2500))]);
+} catch (e) { /* без шрифта экран нарисуется системным */ }
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: shot });
+} catch (e) {
+  msg.textContent = 'Браузер не дал включить WebGL, поэтому 3D-вид не открылся. Попробуйте другой браузер или откройте картинки с видами.';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const setBg = () => { scene.background = new THREE.Color(css('--bg') || '#e7eaed'); };
+setBg();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setBg);
+new MutationObserver(setBg).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(28, 1, 1, 4000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 80; controls.maxDistance = 1200;
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.3;
+Object.assign(key.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 1, far: 800 });
+const fill = new THREE.DirectionalLight(0xffffff, 0.8);
+scene.add(key, key.target, fill, fill.target, new THREE.HemisphereLight(0xffffff, 0x8890a0, 0.5));
+
+let parts;
+try { parts = await build(scene, './'); }
+catch (e) { msg.textContent = 'Модель не загрузилась. Обновите страницу.'; throw e; }
+msg.hidden = true;
+
+const VIEWS = {
+  iso: [[0.85, 0.55, 1.35], [0, 1, 0]], front: [[0, 0, 1], [0, 1, 0]], back: [[0, 0, -1], [0, 1, 0]],
+  left: [[-1, 0, 0], [0, 1, 0]], right: [[1, 0, 0], [0, 1, 0]],
+  top: [[0, 1, 0.0001], [0, 0, -1]], bottom: [[0, -1, 0.0001], [0, 0, -1]],
+};
+let view = 'iso';
+function fit(resetDir) {
+  const box = new THREE.Box3();
+  for (const p of Object.values(parts)) if (p.visible) box.expandByObject(p);
+  const sph = box.getBoundingSphere(new THREE.Sphere());
+  const [d, up] = VIEWS[view];
+  // модель вписывается в просвет между заголовком и панелью кнопок
+  const H = innerHeight, top = document.querySelector('.head').getBoundingClientRect().bottom + 8;
+  const bottom = document.querySelector('.ui').getBoundingClientRect().top - 8;
+  const avail = Math.max(120, bottom - top);
+  camera.setViewOffset(innerWidth, H, 0, H / 2 - (top + bottom) / 2, innerWidth, H);
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const fovMin = 2 * Math.atan(Math.min(t * avail / H, t * camera.aspect));
+  const dist = sph.radius / Math.sin(fovMin / 2) * 1.04;
+  let dir = new THREE.Vector3(...d).normalize();
+  if (!resetDir) dir = camera.position.clone().sub(controls.target).normalize();
+  else camera.up.set(...up);
+  controls.target.copy(sph.center);
+  camera.position.copy(sph.center).addScaledVector(dir, dist);
+  key.position.copy(sph.center).add(new THREE.Vector3(120, 260, 330)); key.target.position.copy(sph.center);
+  fill.position.copy(sph.center).add(new THREE.Vector3(-160, 140, -320)); fill.target.position.copy(sph.center);
+  camera.updateProjectionMatrix(); controls.update();
+}
+function setMode(m) {
+  const ex = m === 'explode', xr = m === 'xray';
+  parts.base.visible = m !== 'board';
+  parts.lid.visible = parts.dome.visible = m !== 'open' && m !== 'board';
+  parts.board.position.z = ex ? 28 : 0; parts.lid.position.z = ex ? 62 : 0; parts.dome.position.z = ex ? 76 : 0;
+  for (const n of ['base', 'lid', 'dome']) {
+    const mt = parts[n].userData.mat;
+    mt.transparent = xr; mt.opacity = xr ? 0.22 : 1; mt.depthWrite = !xr; mt.needsUpdate = true;
+    parts[n].children[0].castShadow = !xr;
+    parts[n].userData.lines.material.opacity = xr ? 0.35 : 0.22;
+  }
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  fit(false);
+}
+function setView(v) {
+  view = v;
+  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+  fit(true);
+}
+document.getElementById('views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+document.getElementById('modes').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+controls.addEventListener('start', () => document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', 'false')));
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { resize(); fit(false); });
+resize();
+setMode('closed');
+setView('iso');
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.__ready = true;
+</script>

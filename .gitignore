@@ -1,0 +1,13 @@
+# ESPHome: настоящие пароли и ключи не публикуются
+secrets.yaml
+.esphome/
+
+# Python, KiCad, ОС
+__pycache__/
+*.pyc
+*.kicad_prl
+*-backups/
+fp-info-cache
+*.lck
+.DS_Store
+Thumbs.db

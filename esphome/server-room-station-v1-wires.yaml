@@ -1,0 +1,636 @@
+# =====================================================================
+#  Метеостанция для серверной — прошивка ESPHome, ВЕРСИЯ 1 (на проводах, без платы и батареи)
+#  ESP32 DevKit (WROOM-32) + BMP280/BME280 + DS3231 (HW-084) +
+#  TFT 1.8" ST7735 128x160 + MQ-2 (+ зуммер, кнопки, датчик протечки)
+#  Проверено: esphome config (ESPHome 2026.9.1)
+#  Имена сущностей на английском — так entity_id в HA получаются читаемыми
+#  (sensor.server_room_station_temperature). Русские подписи задайте в HA:
+#  Настройки → Сущности → имя. entity_id при этом не меняется.
+# =====================================================================
+
+substitutions:
+  name: server-room-station
+  friendly_name: "Серверная"
+  # Делитель на выходе AO датчика MQ-2: верхний 10 кОм, нижний 15 кОм
+  # => Vmodule = Vadc * (10 + 15) / 15
+  mq2_divider: "1.6667"
+  # Нагрузочный резистор RL на плате MQ-2 (обычно маркировка 102 = 1 кОм)
+  mq2_rl_kohm: "1.0"
+  mq2_vcc: "5.0"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: 600
+    then:
+      # Пока нет Wi-Fi/HA — берём время из DS3231
+      - ds1307.read_time:
+          id: rtc_time
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    encryption: {}   # OTA защищена тем же ключом, что и api
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Meteo-Server Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+# Резервная веб-страница прямо на ESP32 (работает даже без Home Assistant)
+# Своя страница станции: http://<IP> (папка web/ рядом с этим файлом, зашивается в прошивку).
+# Карточки питания и батареи на ней скрыты: в этой версии их нет.
+web_server:
+  port: 80
+  version: 3
+  js_include: "web/station.js"
+  css_include: "web/station.css"
+  js_url: ""
+  auth:
+    type: digest
+    username: admin
+    password: !secret web_password
+
+# ---------------------------------------------------------------------
+#  Шины
+# ---------------------------------------------------------------------
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+  frequency: 400kHz
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+
+# ---------------------------------------------------------------------
+#  Время: Home Assistant -> DS3231 (HW-084), при потере сети — из DS3231
+# ---------------------------------------------------------------------
+time:
+  - platform: ds1307          # DS3231 совместим с драйвером DS1307
+    id: rtc_time
+    update_interval: never
+  - platform: homeassistant
+    id: ha_time
+    timezone: Asia/Tashkent   # замените на свой часовой пояс
+    on_time_sync:
+      then:
+        - ds1307.write_time:
+            id: rtc_time
+
+# ---------------------------------------------------------------------
+#  Глобальные переменные
+# ---------------------------------------------------------------------
+globals:
+  - id: mq2_rs_air          # Rs датчика в чистом воздухе (кОм), калибруется кнопкой
+    type: float
+    restore_value: true
+    initial_value: "10.0"
+  - id: page
+    type: int
+    initial_value: "0"
+  - id: warmup_done         # MQ-2 нужно ~3 мин прогрева после включения
+    type: bool
+    initial_value: "false"
+
+# ---------------------------------------------------------------------
+#  Настройки порогов (видны и меняются в Home Assistant)
+# ---------------------------------------------------------------------
+number:
+  - platform: template
+    name: "Temp Warn Threshold"
+    id: t_warn
+    icon: mdi:thermometer-alert
+    unit_of_measurement: "°C"
+    min_value: 18
+    max_value: 40
+    step: 0.5
+    initial_value: 27        # ASHRAE: рекомендуемый верх 27 °C на входе стоек
+    restore_value: true
+    optimistic: true
+    entity_category: config
+  - platform: template
+    name: "Temp Critical Threshold"
+    id: t_crit
+    icon: mdi:thermometer-high
+    unit_of_measurement: "°C"
+    min_value: 20
+    max_value: 50
+    step: 0.5
+    initial_value: 32
+    restore_value: true
+    optimistic: true
+    entity_category: config
+  - platform: template
+    name: "Gas Alarm Threshold"
+    id: gas_thr
+    icon: mdi:smoke-detector-alert
+    min_value: 0.1
+    max_value: 0.95
+    step: 0.05
+    initial_value: 0.5       # тревога, если Rs упал вдвое относительно чистого воздуха
+    restore_value: true
+    optimistic: true
+    entity_category: config
+
+# ---------------------------------------------------------------------
+#  Датчики
+# ---------------------------------------------------------------------
+sensor:
+  # ---- Вариант А: BMP280 (без влажности) ----
+  - platform: bmp280_i2c
+    address: 0x76            # если не находится — попробуйте 0x77
+    update_interval: 15s
+    temperature:
+      name: "Temperature"
+      id: temp
+      oversampling: 16x
+      filters:
+        - offset: 0.0        # поправка после сверки с эталонным термометром
+    pressure:
+      name: "Pressure"
+      id: pressure
+  # ---- DHT22 (AM2302): влажность и вторая температура ----
+  # VCC → 3.3 В, DATA → GPIO19, GND → GND. У голого датчика (4 ножки) поставьте 4.7–10 кОм
+  # между DATA и 3.3 В, у модуля на плате (3 ножки) резистор уже есть. Кабель до 1 м.
+  - platform: dht
+    model: DHT22
+    pin: GPIO19
+    update_interval: 30s     # чаще 2 с DHT22 не умеет, 30 с хватает и греет его меньше
+    humidity:
+      name: "Humidity"
+      id: humidity
+      filters:
+        - offset: 0.0        # поправка после сверки с эталонным гигрометром
+    temperature:
+      name: "Temperature DHT22"
+      id: temp_dht
+  # ---- Вариант Б: если у вас BME280 — закомментируйте блок выше и раскомментируйте этот ----
+  # (влажность тогда берите с BME280 или SHT40, а у DHT22 удалите блок humidity: id humidity один)
+  # - platform: bme280_i2c
+  #   address: 0x76
+  #   update_interval: 15s
+  #   temperature:
+  #     name: "Temperature"
+  #     id: temp
+  #   pressure:
+  #     name: "Pressure"
+  #     id: pressure
+  #   humidity:
+  #     name: "Humidity"
+  #     id: humidity
+  # ---- Вариант В (рекомендуется докупить): SHT40 для точной влажности ----
+  # - platform: sht4x
+  #   update_interval: 15s
+  #   temperature:
+  #     name: "Temperature SHT40"
+  #   humidity:
+  #     name: "Humidity"
+  #     id: humidity
+
+  - platform: template
+    name: "Pressure mmHg"
+    id: pressure_mmhg
+    unit_of_measurement: "mmHg"
+    accuracy_decimals: 0
+    icon: mdi:gauge
+    update_interval: 15s
+    lambda: |-
+      if (isnan(id(pressure).state)) return NAN;
+      return id(pressure).state * 0.750062f;
+
+  # ---- MQ-2: напряжение на выходе модуля ----
+  - platform: adc
+    pin: GPIO34
+    id: mq2_adc
+    name: "MQ-2 Voltage"
+    attenuation: 12db
+    update_interval: 2s
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    filters:
+      - multiply: ${mq2_divider}
+      - sliding_window_moving_average:
+          window_size: 10
+          send_every: 5
+
+  # Сопротивление сенсора Rs, кОм
+  - platform: template
+    id: mq2_rs
+    name: "MQ-2 Rs"
+    unit_of_measurement: "kΩ"
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      float v = id(mq2_adc).state;
+      if (isnan(v) || v < 0.05f) return NAN;
+      return ${mq2_rl_kohm} * (${mq2_vcc} - v) / v;
+
+  # Относительное качество воздуха: 1.0 = как при калибровке, падает при дыме/газе
+  - platform: template
+    id: gas_rel
+    name: "Air Quality Ratio"
+    accuracy_decimals: 2
+    icon: mdi:smoke
+    update_interval: 10s
+    lambda: |-
+      float rs = id(mq2_rs).state;
+      if (isnan(rs) || id(mq2_rs_air) <= 0) return NAN;
+      return rs / id(mq2_rs_air);
+
+  # Оценка концентрации дыма по кривой из даташита (ориентировочно!)
+  - platform: template
+    id: smoke_ppm
+    name: "Smoke Estimate"
+    unit_of_measurement: "ppm"
+    accuracy_decimals: 0
+    icon: mdi:smoke-detector-variant
+    update_interval: 10s
+    lambda: |-
+      float rel = id(gas_rel).state;
+      if (isnan(rel) || rel <= 0) return NAN;
+      float ratio = rel * 9.8f;          // Rs/R0 по даташиту (R0 = Rs_air / 9.8)
+      return 3616.1f * powf(ratio, -2.675f);
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    id: wifi_rssi
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Uptime"
+    id: uptime_s
+    entity_category: diagnostic
+
+  # ---- После закупки: щупы DS18B20 на вход/выход стойки ----
+  # GPIO19 сейчас занят DHT22: DS18B20 и DHT22 на одном проводе не работают,
+  # для щупов нужен другой вывод.
+  # - platform: dallas_temp
+  #   address: 0x0000000000000000   # адрес видно в логе
+  #   name: "Rack Inlet"
+  # - platform: dallas_temp
+  #   address: 0x0000000000000000
+  #   name: "Rack Exhaust"
+
+# one_wire:
+#   - platform: gpio
+#     pin: GPIO19        # занят DHT22, выберите другой вывод
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      id: ip_addr
+      entity_category: diagnostic
+
+# ---------------------------------------------------------------------
+#  Бинарные датчики и тревоги
+# ---------------------------------------------------------------------
+binary_sensor:
+  - platform: status
+    name: "Status"
+    id: api_status
+
+  # Кнопка 1: короткое — следующий экран, длинное — выключить звук
+  - platform: gpio
+    id: btn1
+    pin:
+      number: GPIO32
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_click:
+      - min_length: 20ms
+        max_length: 600ms
+        then:
+          - lambda: 'id(page) = (id(page) + 1) % 3;'
+          - component.update: tft
+      - min_length: 1s
+        max_length: 5s
+        then:
+          - switch.turn_on: alarm_mute
+
+  # Кнопка 2: подсветка вкл/выкл
+  - platform: gpio
+    id: btn2
+    pin:
+      number: GPIO33
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_press:
+      - light.toggle: backlight
+
+  # Цифровой выход DO модуля MQ-2 (порог задаётся подстроечником на плате)
+  - platform: gpio
+    name: "MQ-2 Digital"
+    id: mq2_do
+    pin:
+      number: GPIO35          # у GPIO35 нет подтяжки — нужен делитель/подтяжка снаружи
+      inverted: true          # DO = 0 при превышении
+    entity_category: diagnostic
+
+  # Датчик протечки (контакты на полу, второй контакт — GND)
+  - platform: gpio
+    name: "Water Leak"
+    id: leak
+    device_class: moisture
+    pin:
+      number: GPIO27
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 2s
+      - delayed_off: 10s
+
+  # После закупки: геркон на двери серверной
+  # - platform: gpio
+  #   name: "Door"
+  #   id: door
+  #   device_class: door
+  #   pin:
+  #     number: GPIO14
+  #     mode: INPUT_PULLUP
+  #   filters:
+  #     - delayed_on_off: 200ms
+
+  - platform: template
+    name: "Overheat Warning"
+    id: overheat_warn
+    device_class: heat
+    lambda: |-
+      return !isnan(id(temp).state) && id(temp).state >= id(t_warn).state;
+  - platform: template
+    name: "Overheat Critical"
+    id: overheat_crit
+    device_class: heat
+    lambda: |-
+      return !isnan(id(temp).state) && id(temp).state >= id(t_crit).state;
+  - platform: template
+    name: "Smoke"
+    id: smoke_alarm
+    device_class: smoke
+    filters:
+      - delayed_on: 10s
+    lambda: |-
+      if (!id(warmup_done)) return false;
+      float rel = id(gas_rel).state;
+      return (!isnan(rel) && rel < id(gas_thr).state) || id(mq2_do).state;
+
+  - platform: template
+    id: any_alarm
+    name: "Any Alarm"
+    device_class: problem
+    lambda: |-
+      return id(overheat_crit).state || id(smoke_alarm).state || id(leak).state;
+    on_press:
+      - switch.turn_off: alarm_mute   # новая тревога снимает «тихий» режим
+    on_release:
+      - switch.turn_off: alarm_mute
+
+# ---------------------------------------------------------------------
+#  Кнопки и переключатели в Home Assistant
+# ---------------------------------------------------------------------
+button:
+  - platform: template
+    name: "Calibrate MQ-2"
+    icon: mdi:tune-vertical
+    entity_category: config
+    on_press:
+      - lambda: |-
+          float rs = id(mq2_rs).state;
+          if (!isnan(rs) && rs > 0) {
+            id(mq2_rs_air) = rs;
+            ESP_LOGI("mq2", "Калибровка: Rs_air = %.2f кОм", rs);
+          }
+  - platform: restart
+    name: "Restart"
+    entity_category: config
+
+switch:
+  - platform: template
+    name: "Alarm Mute"
+    id: alarm_mute
+    icon: mdi:volume-off
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+# ---------------------------------------------------------------------
+#  Зуммер (активный, через транзистор) и подсветка дисплея
+# ---------------------------------------------------------------------
+output:
+  - platform: gpio
+    id: buzzer
+    pin: GPIO25
+  - platform: ledc
+    id: bl_pwm
+    pin: GPIO4
+    frequency: 5000Hz
+
+light:
+  - platform: monochromatic
+    name: "Display Backlight"
+    id: backlight
+    output: bl_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 300ms
+
+interval:
+  - interval: 3min
+    startup_delay: 3min
+    then:
+      - lambda: 'id(warmup_done) = true;'
+  # Прерывистый сигнал при тревоге
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(any_alarm).state && !id(alarm_mute).state;'
+          then:
+            - output.turn_on: buzzer
+            - delay: 300ms
+            - output.turn_off: buzzer
+  # Автосмена экранов каждые 10 с (если нет тревоги)
+  - interval: 10s
+    then:
+      - lambda: 'id(page) = (id(page) + 1) % 3;'
+
+# ---------------------------------------------------------------------
+#  Дисплей ST7735 1.8" 160x128 (альбомная ориентация)
+# ---------------------------------------------------------------------
+color:
+  - id: c_bg
+    hex: "000000"
+  - id: c_text
+    hex: "FFFFFF"
+  - id: c_dim
+    hex: "8A8A8A"
+  - id: c_ok
+    hex: "2ECC71"
+  - id: c_warn
+    hex: "F1C40F"
+  - id: c_alarm
+    hex: "E74C3C"
+  - id: c_accent
+    hex: "3498DB"
+
+font:
+  - file: "gfonts://Roboto@500"
+    id: f_big
+    size: 34
+    glyphs: "0123456789.,-+°C "
+  - file: "gfonts://Roboto"
+    id: f_mid
+    size: 16
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°Ω·"
+  - file: "gfonts://Roboto"
+    id: f_small
+    size: 11
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°Ω·"
+
+display:
+  - platform: mipi_spi
+    model: ST7735
+    id: tft
+    cs_pin: GPIO13
+    dc_pin: GPIO16
+    reset_pin: GPIO17
+    data_rate: 26MHz
+    rotation: 90
+    # Если цвета инвертированы или картинка сдвинута на 1-2 px — см. раздел
+    # «Настройка дисплея» в README (invert_colors, color_order, offset)
+    invert_colors: false
+    color_order: RGB
+    update_interval: 1s
+    lambda: |-
+      const int W = it.get_width();
+      const int H = it.get_height();
+      bool crit = id(any_alarm).state;
+      bool warn = id(overheat_warn).state;
+
+      // ---------- Экран тревоги имеет приоритет ----------
+      if (crit) {
+        bool blink = (millis() / 500) % 2;
+        it.fill(blink ? id(c_alarm) : id(c_bg));
+        it.print(W/2, 8, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "ТРЕВОГА");
+        int y = 34;
+        if (id(overheat_crit).state) {
+          it.printf(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Перегрев %.1f°C", id(temp).state); y += 22;
+        }
+        if (id(smoke_alarm).state) {
+          it.print(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Дым / газ"); y += 22;
+        }
+        if (id(leak).state) {
+          it.print(W/2, y, id(f_mid), id(c_text), TextAlign::TOP_CENTER, "Water Leak"); y += 22;
+        }
+        it.print(W/2, H - 4, id(f_small), id(c_text), TextAlign::BOTTOM_CENTER,
+                 id(alarm_mute).state ? "звук выключен" : "удерж. кнопку 1 - тихо");
+        return;
+      }
+
+      it.fill(id(c_bg));
+
+      // ---------- Верхняя строка: время + статус связи ----------
+      auto now = id(rtc_time).now();
+      if (id(ha_time).now().is_valid()) now = id(ha_time).now();
+      if (now.is_valid()) {
+        it.strftime(4, 2, id(f_small), id(c_dim), "%H:%M  %d.%m", now);
+      }
+      it.print(W - 4, 2, id(f_small), id(api_status).state ? id(c_ok) : id(c_alarm),
+               TextAlign::TOP_RIGHT, id(api_status).state ? "HA" : "нет HA");
+      it.line(0, 16, W, 16, id(c_dim));
+
+      // ---------- Сеть: IP берём прямо у Wi-Fi, датчик «IP Address» — запасной ----------
+      auto *wc = wifi::global_wifi_component;
+      bool online = wc->is_connected();
+      bool ap = !online && wc->is_ap_active();
+      char ipbuf[network::IP_ADDRESS_BUFFER_SIZE] = "";
+      if (online) {
+        for (const auto &a : wc->wifi_sta_ip_addresses())
+          if (a.is_set() && a.is_ip4()) { a.str_to(ipbuf); break; }
+        if (!ipbuf[0] && !id(ip_addr).state.empty())
+          snprintf(ipbuf, sizeof(ipbuf), "%s", id(ip_addr).state.c_str());
+      }
+      std::string ip = ipbuf;
+
+      if (id(page) == 0) {
+        // ---------- Экран 1: температура крупно ----------
+        Color tc = warn ? id(c_warn) : id(c_ok);
+        if (!isnan(id(temp).state))
+          it.printf(W/2, 22, id(f_big), tc, TextAlign::TOP_CENTER, "%.1f°C", id(temp).state);
+        else
+          it.print(W/2, 22, id(f_big), id(c_dim), TextAlign::TOP_CENTER, "--.-");
+        // под температурой: влажность с DHT22 (жёлтым, если вне 30–70 %)
+        float rh = id(humidity).state;
+        if (!isnan(rh))
+          it.printf(W/2, 60, id(f_mid), (rh < 30 || rh > 70) ? id(c_warn) : id(c_text),
+                    TextAlign::TOP_CENTER, "влажность %.0f%%", rh);
+        else
+          it.print(W/2, 62, id(f_small), id(c_dim), TextAlign::TOP_CENTER, "температура");
+        // нижняя полоса: давление и газ
+        it.line(0, 80, W, 80, id(c_dim));
+        if (!isnan(id(pressure_mmhg).state))
+          it.printf(4, 86, id(f_mid), id(c_text), "%.0f мм", id(pressure_mmhg).state);
+        if (!id(warmup_done))
+          it.print(W - 4, 86, id(f_mid), id(c_warn), TextAlign::TOP_RIGHT, "прогрев");
+        else
+          it.print(W - 4, 86, id(f_mid), id(c_ok), TextAlign::TOP_RIGHT, "дыма нет");
+        // внизу слева — адрес станции (веб-интерфейс), справа — подпись к MQ-2
+        if (online && !ip.empty())
+          it.printf(4, 108, id(f_small), id(c_dim), "IP %s", ip.c_str());
+        else if (online)
+          it.print(4, 108, id(f_small), id(c_warn), "IP не получен");
+        else if (ap)
+          it.print(4, 108, id(f_small), id(c_warn), "AP 192.168.4.1");
+        else
+          it.print(4, 108, id(f_small), id(c_warn), "нет Wi-Fi");
+        it.print(W - 4, 108, id(f_small), id(c_dim), TextAlign::TOP_RIGHT, "MQ-2");
+      } else if (id(page) == 1) {
+        // ---------- Экран 2: подробно ----------
+        it.print(4, 20, id(f_mid), id(c_accent), "Датчики");
+        it.printf(4, 42, id(f_small), id(c_text), "Давление:  %.1f гПа", id(pressure).state);
+        it.printf(4, 56, id(f_small), id(c_text), "MQ-2:  %.2f В,  Rs %.1f кОм", id(mq2_adc).state, id(mq2_rs).state);
+        it.printf(4, 70, id(f_small), id(c_text), "Воздух:  %.2f  (порог %.2f)", id(gas_rel).state, id(gas_thr).state);
+        it.printf(4, 84, id(f_small), id(c_text), "Пороги t:  %.1f / %.1f °C", id(t_warn).state, id(t_crit).state);
+        it.printf(4, 98, id(f_small), id(leak).state ? id(c_alarm) : id(c_text),
+                  "Протечка:  %s", id(leak).state ? "ДА" : "нет");
+        if (!isnan(id(humidity).state))
+          it.printf(4, 112, id(f_small), id(c_text), "Влажн. %.0f %%, DHT %.1f °C", id(humidity).state, id(temp_dht).state);
+        else
+          it.print(4, 112, id(f_small), id(c_dim), "Влажность: нет DHT22");
+      } else {
+        // ---------- Экран 3: сеть ----------
+        it.print(4, 20, id(f_mid), id(c_accent), "Сеть");
+        if (online && !ip.empty())
+          it.printf(4, 42, id(f_small), id(c_text), "IP:  %s", ip.c_str());
+        else if (online)
+          it.print(4, 42, id(f_small), id(c_warn), "IP:  не получен");
+        else if (ap)
+          it.print(4, 42, id(f_small), id(c_warn), "Нет Wi-Fi, AP 192.168.4.1");
+        else
+          it.print(4, 42, id(f_small), id(c_warn), "Нет Wi-Fi, подключаюсь");
+        it.printf(4, 56, id(f_small), id(c_text), "Wi-Fi:  %.0f dBm", id(wifi_rssi).state);
+        int up = (int) id(uptime_s).state;
+        it.printf(4, 70, id(f_small), id(c_text), "Работает:  %dд %02dч %02dм", up / 86400, (up % 86400) / 3600, (up % 3600) / 60);
+        it.printf(4, 84, id(f_small), id(c_text), "Home Assistant:  %s", id(api_status).state ? "подключен" : "нет связи");
+      }
